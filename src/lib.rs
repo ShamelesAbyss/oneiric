@@ -16,6 +16,7 @@ pub mod persistence;
 pub mod rng;
 pub mod shared_dream;
 pub mod sim;
+pub mod study;
 pub mod world;
 
 pub const MODEL_VERSION: &str = "oneiric-model-ouroboros-1";

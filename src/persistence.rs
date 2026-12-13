@@ -121,6 +121,10 @@ pub fn save_archive(path: impl AsRef<Path>, archive: &ExperimentArchive) -> anyh
     atomic_json(path.as_ref(), archive, ARCHIVE_BYTES)
 }
 
+pub fn save_study(path: impl AsRef<Path>, archive: &crate::study::Archive) -> anyhow::Result<()> {
+    atomic_json(path.as_ref(), archive, 64 * 1024 * 1024)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

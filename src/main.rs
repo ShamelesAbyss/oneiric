@@ -49,6 +49,23 @@ enum Command {
         #[arg(long, default_value = "oneiric_population.svg")]
         svg: PathBuf,
     },
+    /// Run a paired nested-dream study with independent held-out habitats.
+    Study {
+        #[arg(long, default_value_t = 44_041)]
+        seed: u64,
+        #[arg(long, default_value_t = 12)]
+        replicates: u8,
+        #[arg(long, default_value_t = 16)]
+        founders: usize,
+        #[arg(long, default_value_t = 96)]
+        training_ticks: u64,
+        #[arg(long, default_value_t = 24)]
+        nested_budget: u8,
+        #[arg(long, default_value_t = 3)]
+        nested_depth: u8,
+        #[arg(long, default_value = "oneiric_study.json")]
+        output: PathBuf,
+    },
     /// Resume a checkpoint for an exact number of ticks, then atomically save it.
     Resume {
         #[arg(long)]
@@ -141,6 +158,38 @@ fn main() -> anyhow::Result<()> {
             println!(
                 "Matched seeds; wall-clock runtime is instrumentation only. No consciousness claim is implied."
             );
+            Ok(())
+        }
+        Some(Command::Study {
+            seed,
+            replicates,
+            founders,
+            training_ticks,
+            nested_budget,
+            nested_depth,
+            output,
+        }) => {
+            let archive = oneiric::study::run(oneiric::study::StudyConfig {
+                seed,
+                replicates,
+                founders,
+                training_ticks,
+                nested_budget,
+                nested_depth,
+            })?;
+            persistence::save_study(&output, &archive).context("save paired study archive")?;
+            for row in &archive.contrasts {
+                let [lo, hi] = row.percentile_bootstrap_95;
+                println!(
+                    "{}: Δ {:+.5}, exploratory 95% [{:+.5}, {:+.5}], {} seed blocks",
+                    row.name,
+                    row.mean_difference,
+                    lo,
+                    hi,
+                    row.by_seed.len()
+                );
+            }
+            println!("Saved deterministic study: {}", output.display());
             Ok(())
         }
         Some(Command::Resume {
