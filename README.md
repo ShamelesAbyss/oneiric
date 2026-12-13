@@ -8,7 +8,7 @@ ONEIRIC is a native Rust artificial-life laboratory. It simulates a resource-lim
 
 This is a programmed software model, not a theory of biological sleep. “Dreaming” means bounded operations over stored event records. Valence is a numeric reward proxy. The model does not measure subjective experience or consciousness.
 
-[Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md)
+[Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md) · [Aetherium GPU observatory](docs/aetherium-observatory.md)
 
 ## Run the observatory
 
@@ -18,7 +18,7 @@ Rust 1.87 or newer is required. The native dependency stack supports Windows and
 cargo run --release
 ```
 
-The application targets a 60 Hz redraw cadence. A separate tick-rate accumulator controls simulation speed. The profiler reports observed frame time and approximate FPS; it does not guarantee a particular machine will sustain 60 FPS. The draw-instance budget limits the work spent on world tiles, food-linked visual flecks, and organism markers.
+Aetherium is the default WGPU habitat. Drag to pan, wheel toward a point to zoom, and click a specimen to inspect its history. **F9** switches between observation and instruments. The classic field and orbit views remain available. Simulation ticks stay on a separate bounded worker. The onscreen timings measure UI preparation and update cadence, not GPU frame time or a frame-rate guarantee.
 
 | Observatory view | Data shown |
 | --- | --- |

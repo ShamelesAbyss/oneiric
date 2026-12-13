@@ -23,6 +23,7 @@ pub(crate) struct Snapshot {
     pub world: World,
     pub population: Vec<Organism>,
     pub memory_count: usize,
+    pub recent_dreamers: Vec<u64>,
     pub stats: SimStats,
     pub telemetry: Vec<TelemetryPoint>,
     pub dream_history: Vec<DreamNode>,
@@ -60,6 +61,30 @@ impl Snapshot {
         } else {
             (Vec::new(), Vec::new())
         };
+        let first = sim.tick.saturating_sub(2);
+        let mut recent_dreamers: Vec<u64> = sim
+            .dream_history
+            .iter()
+            .rev()
+            .take_while(|n| n.tick >= first)
+            .map(|n| n.organism_id)
+            .collect();
+        recent_dreamers.extend(
+            sim.executable_dream_history
+                .iter()
+                .rev()
+                .take_while(|s| s.tick >= first)
+                .map(|s| s.organism_id),
+        );
+        recent_dreamers.extend(
+            sim.shared_dream_history
+                .iter()
+                .rev()
+                .take_while(|s| s.tick >= first)
+                .flat_map(|s| s.participant_ids.iter().copied()),
+        );
+        recent_dreamers.sort_unstable();
+        recent_dreamers.dedup();
         Self {
             config: sim.config.clone(),
             treatment: sim.treatment,
@@ -89,6 +114,7 @@ impl Snapshot {
                 })
                 .collect(),
             memory_count: sim.population.iter().map(|o| o.memories.len()).sum(),
+            recent_dreamers,
             stats: sim.stats.clone(),
             telemetry: sim.telemetry.clone(),
             dream_history,
@@ -269,6 +295,32 @@ mod tests {
         let reply = worker.rx.recv_timeout(Duration::from_secs(15)).unwrap();
         worker.busy = false;
         reply
+    }
+
+    #[test]
+    fn recent_dream_marks_come_from_recorded_events() {
+        let config = RunConfig {
+            population: 12,
+            dream_interval: 4,
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(config, FACTORIAL_ARMS[7]).unwrap();
+        for _ in 0..4 {
+            sim.step();
+        }
+        let active = Snapshot::capture(&sim, None);
+        assert!(!active.recent_dreamers.is_empty());
+        for id in active.recent_dreamers {
+            assert!(
+                sim.dream_history
+                    .iter()
+                    .any(|node| node.organism_id == id && node.tick == sim.tick)
+            );
+        }
+        for _ in 0..3 {
+            sim.step();
+        }
+        assert!(Snapshot::capture(&sim, None).recent_dreamers.is_empty());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! ONEIRIC's deterministic artificial-life research engine.
 //! The simulation is a computational model; its programmed offline replay is not evidence of consciousness.
 
+mod aetherium;
 pub mod collective;
 pub mod counterfactual;
 pub mod dream;

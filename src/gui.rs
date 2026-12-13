@@ -1,3 +1,4 @@
+use crate::aetherium::{self, Camera, Field, Quality};
 use crate::collective::{self, SharedMode};
 use crate::counterfactual::{self, Distortion, DreamMode, Scene};
 use crate::experiment::{self, ExperimentArchive};
@@ -8,7 +9,10 @@ use crate::observatory;
 use crate::rng::{DetRng, keyed_seed};
 use crate::sim::Simulation;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::{
+    Arc,
+    mpsc::{self, Receiver},
+};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +27,7 @@ enum View {
 enum Dimension {
     TwoD,
     ThreeD,
+    Aetherium,
 }
 
 struct SoloView<'a> {
@@ -65,11 +70,20 @@ struct OneiricApp {
     pitch: f32,
     zoom: f32,
     instance_budget: usize,
+    aetherium_camera: Camera,
+    aetherium_quality: Quality,
+    field: Option<Arc<Field>>,
+    field_revision: u64,
+    motion: bool,
+    clock: Instant,
     collective_cursor: usize,
     layer_cursor: usize,
     render_ms: f32,
     fps: f32,
-    recent_frame_ms: Vec<f32>,
+    recent_frame_ms: std::collections::VecDeque<f32>,
+    recent_update_ms: std::collections::VecDeque<f32>,
+    update_p95_ms: f32,
+    cinema: bool,
     last_update: Instant,
     experiment_ticks: u64,
     experiment_rx: Option<Receiver<Result<ExperimentArchive, String>>>,
@@ -83,7 +97,9 @@ struct OneiricApp {
 impl OneiricApp {
     fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
         cc.egui_ctx.set_pixels_per_point(1.0);
-        let _ = cc.wgpu_render_state.as_ref();
+        if let Some(state) = cc.wgpu_render_state.as_ref() {
+            aetherium::install(state);
+        }
         let config = RunConfig::default();
         let sim = Simulation::new(config, FACTORIAL_ARMS[7])
             .expect("default simulation configuration is valid");
@@ -94,7 +110,11 @@ impl OneiricApp {
             worker,
             worker_available: true,
             view: View::Waking,
-            dimension: Dimension::TwoD,
+            dimension: if cc.wgpu_render_state.is_some() {
+                Dimension::Aetherium
+            } else {
+                Dimension::TwoD
+            },
             running: false,
             speed: 8.0,
             accumulator: 0.0,
@@ -104,11 +124,20 @@ impl OneiricApp {
             pitch: 0.64,
             zoom: 1.0,
             instance_budget: 8192,
+            aetherium_camera: Camera::default(),
+            aetherium_quality: Quality::Balanced,
+            field: None,
+            field_revision: 0,
+            motion: true,
+            clock: Instant::now(),
             collective_cursor: counterfactual::HORIZON,
             layer_cursor: 0,
             render_ms: 0.0,
             fps: 0.0,
-            recent_frame_ms: Vec::new(),
+            recent_frame_ms: Default::default(),
+            recent_update_ms: Default::default(),
+            update_p95_ms: 0.0,
+            cinema: false,
             last_update: Instant::now(),
             experiment_ticks: 600,
             experiment_rx: None,
@@ -153,7 +182,11 @@ impl OneiricApp {
         }
         match self.worker.try_reply() {
             Ok(Some(reply)) => {
+                let same_world = self.sim.tick == reply.snapshot.tick && !reply.replaced_world;
                 self.sim = reply.snapshot;
+                if !same_world {
+                    self.field = None;
+                }
                 if let Some(notice) = reply.notice {
                     self.notice = notice;
                 }
@@ -355,6 +388,42 @@ impl OneiricApp {
                     self.accumulator = 0.0;
                 }
             });
+            if self.dimension == Dimension::Aetherium {
+                let mut quality = self.aetherium_quality;
+                ui.horizontal(|ui| {
+                    ui.label("Field detail");
+                    egui::ComboBox::from_id_salt("aetherium_quality").selected_text(format!("{quality:?}"))
+                        .show_ui(ui, |ui| {
+                            for q in [Quality::Low, Quality::Balanced, Quality::High] {
+                                ui.selectable_value(&mut quality, q, format!("{q:?}"));
+                            }
+                        });
+                    if ui.button("Recenter").clicked() { self.aetherium_camera = Camera::default(); }
+                });
+                if quality != self.aetherium_quality {
+                    self.aetherium_quality = quality;
+                    self.field = None;
+                }
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.motion, "Ambient motion");
+                    if ui.button("Observe · F9").clicked() { self.cinema = !self.cinema; }
+                });
+                if let Some(field) = &self.field { ui.label(format!("Field packet: {:.1} KiB", field.upload_bytes() as f32 / 1024.0)); }
+            }
+            if let Some(id) = self.selected_id {
+                ui.add_space(4.0);
+                ui.label(format!("SPECIMEN {id}"));
+                if let Some(org) = self.selected() {
+                    ui.label(format!("Energy {:.2}  ·  age {}  ·  {} traces", org.energy, org.age, org.memories.len()));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (view, label) in [(View::Dreams, "Enter dream"), (View::SharedDreams, "Group"),
+                        (View::Memory, "Memories"), (View::Genealogy, "Lineage")]
+                    {
+                        if ui.button(label).clicked() { self.view = view; }
+                    }
+                });
+            }
             ui.add(egui::Slider::new(&mut self.instance_budget, 256..=32_768).logarithmic(true).text("draw-instance budget"));
             ui.add(egui::DragValue::new(&mut self.next_seed).prefix("next reset seed "));
             ui.add_space(8.0);
@@ -370,7 +439,7 @@ impl OneiricApp {
             ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
             ui.label(format!("group habitats {:>4}", self.sim.stats.collective_scenes));
             ui.label(format!("nested trials {:>5}", self.sim.stats.nested_trials));
-            ui.label(format!("UI update    {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
+            ui.label(format!("UI build {:.1} ms · p95 {:.1} ms · {:.0} Hz", self.render_ms, self.update_p95_ms, self.fps));
             ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
             ui.add_space(8.0);
             ui.separator();
@@ -382,6 +451,7 @@ impl OneiricApp {
     }
 
     fn topbar(&mut self, ctx: &egui::Context) {
+        let compact = ctx.screen_rect().width() < 1_320.0;
         egui::TopBottomPanel::top("brand_bar")
             .exact_height(62.0)
             .show(ctx, |ui| {
@@ -407,14 +477,53 @@ impl OneiricApp {
                     });
                     ui.add_space(24.0);
                     ui.separator();
-                    ui.selectable_value(&mut self.view, View::Waking, "01  WAKING WORLD");
-                    ui.selectable_value(&mut self.view, View::Dreams, "02  DREAM STRUCTURE");
-                    ui.selectable_value(&mut self.view, View::SharedDreams, "03  SHARED DREAMS");
-                    ui.selectable_value(&mut self.view, View::Memory, "04  MEMORY NETWORK");
-                    ui.selectable_value(&mut self.view, View::Genealogy, "05  LINEAGE");
+                    ui.selectable_value(
+                        &mut self.view,
+                        View::Waking,
+                        if compact { "World" } else { "01  WAKING WORLD" },
+                    );
+                    ui.selectable_value(
+                        &mut self.view,
+                        View::Dreams,
+                        if compact {
+                            "Dream"
+                        } else {
+                            "02  DREAM STRUCTURE"
+                        },
+                    );
+                    ui.selectable_value(
+                        &mut self.view,
+                        View::SharedDreams,
+                        if compact {
+                            "Group"
+                        } else {
+                            "03  SHARED DREAMS"
+                        },
+                    );
+                    ui.selectable_value(
+                        &mut self.view,
+                        View::Memory,
+                        if compact {
+                            "Memory"
+                        } else {
+                            "04  MEMORY NETWORK"
+                        },
+                    );
+                    ui.selectable_value(
+                        &mut self.view,
+                        View::Genealogy,
+                        if compact { "Lineage" } else { "05  LINEAGE" },
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.selectable_value(&mut self.dimension, Dimension::ThreeD, "3D ORBIT");
                         ui.selectable_value(&mut self.dimension, Dimension::TwoD, "2D FIELD");
+                        if self.wgpu_active {
+                            ui.selectable_value(
+                                &mut self.dimension,
+                                Dimension::Aetherium,
+                                "AETHERIUM",
+                            );
+                        }
                         ui.add_space(14.0);
                         ui.label(egui::RichText::new("● LIVE STATE").size(10.0).color(
                             if self.running {
@@ -428,7 +537,7 @@ impl OneiricApp {
             });
     }
 
-    fn draw_main(&mut self, ctx: &egui::Context) {
+    fn draw_main(&mut self, ctx: &egui::Context, dt: f32) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -437,7 +546,11 @@ impl OneiricApp {
             )
             .show(ctx, |ui| {
                 let available_h = ui.available_height();
-                let view_h = (available_h - 218.0).max(260.0);
+                let view_h = if self.cinema {
+                    available_h
+                } else {
+                    (available_h - 218.0).max(260.0)
+                };
                 let (rect, response) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), view_h),
                     Sense::click_and_drag(),
@@ -450,33 +563,133 @@ impl OneiricApp {
                     Stroke::new(1.0_f32, Color32::from_rgb(35, 32, 55)),
                     egui::StrokeKind::Inside,
                 );
-                if response.dragged() && self.dimension == Dimension::ThreeD {
-                    let d = response.drag_delta();
-                    self.target_yaw += d.x * 0.006;
-                    self.pitch = (self.pitch - d.y * 0.004).clamp(0.12, 1.35);
-                }
-                if response.hovered() {
-                    let scroll = ui.input(|i| i.raw_scroll_delta.y);
-                    if scroll != 0.0 {
-                        self.zoom = (self.zoom * (1.0 + scroll * 0.001)).clamp(0.45, 2.5);
+                let immersive = self.view == View::Waking && self.dimension == Dimension::Aetherium;
+                if immersive {
+                    if response.dragged() {
+                        let delta = ctx.input(|i| i.pointer.delta());
+                        self.aetherium_camera.pan(rect, &self.sim.world, delta);
+                    }
+                    if response.hovered() {
+                        let (scroll, pointer) =
+                            ctx.input(|i| (i.raw_scroll_delta.y, i.pointer.hover_pos()));
+                        if let Some(pointer) = pointer
+                            && scroll != 0.0
+                        {
+                            self.aetherium_camera
+                                .zoom_at(rect, &self.sim.world, pointer, scroll);
+                        }
+                    }
+                    if response.double_clicked() {
+                        self.aetherium_camera = Camera::default();
+                    }
+                    self.aetherium_camera.advance(dt, self.motion);
+                    let point = if response.clicked() && !response.double_clicked() {
+                        response.interact_pointer_pos()
+                    } else {
+                        None
+                    };
+                    self.draw_aetherium(&painter, rect, point);
+                } else {
+                    if response.dragged() && self.dimension == Dimension::ThreeD {
+                        let d = ctx.input(|i| i.pointer.delta());
+                        self.target_yaw += d.x * 0.006;
+                        self.pitch = (self.pitch - d.y * 0.004).clamp(0.12, 1.35);
+                    }
+                    if response.hovered() {
+                        let scroll = ui.input(|i| i.raw_scroll_delta.y);
+                        if scroll != 0.0 {
+                            self.zoom = (self.zoom * (1.0 + scroll * 0.001)).clamp(0.45, 2.5);
+                        }
+                    }
+                    self.yaw += (self.target_yaw - self.yaw) * 0.15;
+                    match self.view {
+                        View::Waking => self.draw_world(&painter, rect),
+                        View::Dreams => self.draw_dreams(&painter, rect),
+                        View::SharedDreams => self.draw_shared_dreams(&painter, rect),
+                        View::Memory => self.draw_memory(&painter, rect),
+                        View::Genealogy => self.draw_genealogy(&painter, rect),
+                    }
+                    if response.clicked()
+                        && self.view == View::Waking
+                        && let Some(pointer) = response.interact_pointer_pos()
+                    {
+                        self.select_nearest(rect, pointer);
                     }
                 }
-                self.yaw += (self.target_yaw - self.yaw) * 0.15;
-                match self.view {
-                    View::Waking => self.draw_world(&painter, rect),
-                    View::Dreams => self.draw_dreams(&painter, rect),
-                    View::SharedDreams => self.draw_shared_dreams(&painter, rect),
-                    View::Memory => self.draw_memory(&painter, rect),
-                    View::Genealogy => self.draw_genealogy(&painter, rect),
+                if !self.cinema {
+                    self.draw_chart(ui);
                 }
-                if response.clicked()
-                    && self.view == View::Waking
-                    && let Some(pointer) = response.interact_pointer_pos()
-                {
-                    self.select_nearest(rect, pointer);
-                }
-                self.draw_chart(ui);
             });
+    }
+
+    fn draw_aetherium(&mut self, painter: &egui::Painter, rect: Rect, click: Option<Pos2>) {
+        let field = self.field.get_or_insert_with(|| {
+            self.field_revision = self.field_revision.wrapping_add(1);
+            Arc::new(Field::new(
+                &self.sim.world,
+                self.field_revision,
+                self.aetherium_quality,
+            ))
+        });
+        let time = if self.motion {
+            self.clock.elapsed().as_secs_f32() % 3_600.0
+        } else {
+            0.0
+        };
+        let frame = aetherium::Pass {
+            field: Arc::clone(field),
+            mapping: self.aetherium_camera.mapping(rect, &self.sim.world),
+            time,
+            quality: self.aetherium_quality,
+            aspect: rect.width() / rect.height().max(1.0),
+        };
+        let mapping = frame.mapping;
+        let quality = frame.quality;
+        painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, frame));
+        let marks = aetherium::Marks {
+            mapping,
+            time,
+            quality,
+        };
+        let (nearest, visible) =
+            aetherium::markers(&self.sim, painter, rect, &marks, self.selected_id, click);
+        if click.is_some() {
+            self.selected_id = nearest;
+        }
+        let text = Color32::from_rgb(213, 205, 235);
+        painter.text(
+            rect.left_top() + Vec2::new(16., 14.),
+            egui::Align2::LEFT_TOP,
+            "A E T H E R I U M   /   L I V E   H A B I T A T",
+            FontId::monospace(13.0),
+            text,
+        );
+        painter.text(
+            rect.left_top() + Vec2::new(16., 35.),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "SEED {}    TICK {:05}    SPECIMENS {visible}/{}",
+                self.sim.config.seed,
+                self.sim.tick,
+                self.sim.population.len()
+            ),
+            FontId::monospace(10.0),
+            text,
+        );
+        painter.text(
+            rect.left_bottom() + Vec2::new(16., -14.),
+            egui::Align2::LEFT_BOTTOM,
+            "DRAG to drift   /   WHEEL to zoom   /   CLICK to inspect   /   F9 instruments",
+            FontId::monospace(10.0),
+            text,
+        );
+        painter.text(
+            rect.right_bottom() + Vec2::new(-16., -14.),
+            egui::Align2::RIGHT_BOTTOM,
+            "MINT waking   ·   VIOLET recent dream",
+            FontId::monospace(10.0),
+            text,
+        );
     }
 
     fn draw_world(&self, painter: &egui::Painter, rect: Rect) {
@@ -1190,7 +1403,7 @@ impl OneiricApp {
             FontId::monospace(12.0),
             Color32::from_rgb(210, 196, 255),
         );
-        let memories: Vec<_> = org.memories.iter().collect();
+        let memories: Vec<_> = org.memories.iter().rev().take(96).collect();
         if memories.is_empty() {
             painter.text(
                 rect.center(),
@@ -1203,21 +1416,29 @@ impl OneiricApp {
         }
         let center = rect.center();
         let radius = rect.width().min(rect.height()) * 0.34;
+        let effect_time = self.clock.elapsed().as_secs_f32();
         let positions: Vec<Pos2> = memories
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let angle = (m.id as f32 * 0.000_001)
-                    + (i as f32 * std::f32::consts::TAU / memories.len() as f32);
+                let angle = i as f32 * std::f32::consts::TAU / memories.len() as f32
+                    + (m.id % 97) as f32 * 0.002;
+                let ring = 0.58 + (i % 3) as f32 * 0.21;
                 Pos2::new(
-                    center.x + angle.cos() * radius,
-                    center.y + angle.sin() * radius,
+                    center.x + angle.cos() * radius * ring,
+                    center.y + angle.sin() * radius * ring,
                 )
             })
             .collect();
-        for i in 0..memories.len() {
+        let mut edge_budget = 480;
+        let mut pulse_budget = 72;
+        'edges: for i in 0..memories.len() {
             for j in (i + 1)..memories.len() {
                 if memories[i].cue == memories[j].cue || memories[i].symbol == memories[j].symbol {
+                    if edge_budget == 0 {
+                        break 'edges;
+                    }
+                    edge_budget -= 1;
                     painter.line_segment(
                         [positions[i], positions[j]],
                         Stroke::new(
@@ -1238,6 +1459,13 @@ impl OneiricApp {
                             ),
                         ),
                     );
+                    if self.motion && memories[i].symbol == memories[j].symbol && pulse_budget > 0 {
+                        pulse_budget -= 1;
+                        let t = (effect_time * 0.31 + ((i + j * 13) % 37) as f32 / 37.0).fract();
+                        let p = positions[i].lerp(positions[j], t);
+                        let r = 1.0 + memories[i].salience.min(memories[j].salience) * 1.6;
+                        painter.circle_filled(p, r, Color32::from_rgb(204, 177, 251));
+                    }
                 }
             }
         }
@@ -1251,20 +1479,27 @@ impl OneiricApp {
                 Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 22),
             );
             painter.circle_filled(p, r, color);
-            painter.text(
-                p + Vec2::new(0.0, 11.0),
-                egui::Align2::CENTER_TOP,
-                format!("{} · a{}", cue_name(m.cue), m.action),
-                FontId::monospace(9.0),
-                Color32::from_rgb(182, 175, 198),
-            );
+            if memories.len() <= 24
+                || painter
+                    .ctx()
+                    .pointer_hover_pos()
+                    .is_some_and(|cursor| cursor.distance(p) < 12.0)
+            {
+                painter.text(
+                    p + Vec2::new(0.0, 11.0),
+                    egui::Align2::CENTER_TOP,
+                    format!("{} · a{}", cue_name(m.cue), m.action),
+                    FontId::monospace(9.0),
+                    Color32::from_rgb(182, 175, 198),
+                );
+            }
         }
         painter.text(
             rect.left_bottom() + Vec2::new(15.0, -12.0),
             egui::Align2::LEFT_BOTTOM,
             format!(
-                "{} nodes · lines = shared cue/symbol · node size = salience",
-                memories.len()
+                "{}/{} recent nodes · shared cue/symbol links · moving highlights visualize association, not processing",
+                memories.len(), org.memories.len()
             ),
             FontId::monospace(10.5),
             Color32::from_rgb(192, 181, 216),
@@ -1494,13 +1729,14 @@ impl eframe::App for OneiricApp {
         let started = Instant::now();
         Self::theme(ctx);
         let now = Instant::now();
-        let dt = (now - self.last_update).as_secs_f32().clamp(0.0, 0.1);
+        let interval = (now - self.last_update).as_secs_f32();
+        let dt = interval.clamp(0.0, 0.1);
         self.last_update = now;
-        if dt > 0.0001 {
-            let frame_ms = dt * 1000.0;
-            self.recent_frame_ms.push(frame_ms);
+        if interval > 0.0001 && interval < 1.0 {
+            let frame_ms = interval * 1000.0;
+            self.recent_frame_ms.push_back(frame_ms);
             if self.recent_frame_ms.len() > 120 {
-                self.recent_frame_ms.remove(0);
+                self.recent_frame_ms.pop_front();
             }
             self.fps = 1000.0
                 / (self.recent_frame_ms.iter().sum::<f32>() / self.recent_frame_ms.len() as f32)
@@ -1508,9 +1744,24 @@ impl eframe::App for OneiricApp {
         }
         self.poll_worker();
         self.poll_experiment();
-        self.topbar(ctx);
-        self.left_controls(ctx);
-        self.draw_main(ctx);
+        if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
+            self.cinema = !self.cinema;
+        }
+        if !self.cinema {
+            self.topbar(ctx);
+            self.left_controls(ctx);
+        }
+        self.draw_main(ctx, dt);
+        if self.cinema && self.view != View::Waking {
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cinema_hint"));
+            ctx.layer_painter(layer).text(
+                ctx.screen_rect().right_top() + Vec2::new(-20.0, 12.0),
+                egui::Align2::RIGHT_TOP,
+                "F9 · restore instruments",
+                FontId::monospace(10.0),
+                Color32::from_rgb(213, 205, 235),
+            );
+        }
         if self.running {
             self.accumulator = (self.accumulator + dt * self.speed).min(4.0);
             let steps = self.accumulator.floor() as u8;
@@ -1522,7 +1773,28 @@ impl eframe::App for OneiricApp {
             self.submit(WorldCommand::Inspect);
         }
         self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
-        ctx.request_repaint_after(Duration::from_millis(16));
+        self.recent_update_ms.push_back(self.render_ms);
+        if self.recent_update_ms.len() > 120 {
+            self.recent_update_ms.pop_front();
+        }
+        let mut profile = [0.0_f32; 120];
+        let n = self.recent_update_ms.len();
+        for (dest, value) in profile.iter_mut().zip(self.recent_update_ms.iter()) {
+            *dest = *value;
+        }
+        let window = &mut profile[..n];
+        self.update_p95_ms = *window
+            .select_nth_unstable_by(n * 95 / 100, f32::total_cmp)
+            .1;
+        if self.running
+            || self.worker.busy()
+            || self.experiment_rx.is_some()
+            || (self.motion
+                && (self.dimension == Dimension::Aetherium && self.view == View::Waking
+                    || self.view == View::Memory))
+        {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
     }
 }
 
@@ -1597,7 +1869,7 @@ fn projected_positions(
             let x = o.x as f32 - w * 0.5;
             let y = o.y as f32 - h * 0.5;
             let (sx, sy, depth) = match dimension {
-                Dimension::TwoD => (x, y, 0.0),
+                Dimension::TwoD | Dimension::Aetherium => (x, y, 0.0),
                 Dimension::ThreeD => {
                     let rx = x * yaw.cos() - y * yaw.sin();
                     let ry = x * yaw.sin() + y * yaw.cos();
