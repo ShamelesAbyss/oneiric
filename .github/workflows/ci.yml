@@ -56,3 +56,9 @@ jobs:
           name: chorus-ridge-${{ matrix.os }}
           path: ridge-confirmation.json
           if-no-files-found: error
+      - name: Verify the checked-in ridge chart from canonical evidence
+        shell: bash
+        run: |
+          cargo run --release --locked -- audit-chorus-ridge --input ridge-confirmation.json --svg generated-ridge.svg
+          git show HEAD:docs/research/ridge-locked-observatory.svg > expected-ridge.svg
+          cmp expected-ridge.svg generated-ridge.svg

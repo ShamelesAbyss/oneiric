@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 740" role="img" aria-labelledby="title desc">
+<title id="title">Ridge Check — paired outcomes by fresh seed</title>
+<desc id="desc">Two panels show shared-minus-partitioned utility by layout and the paired bank-minus-ridge interaction for each fresh seed. 8 positive, 8 negative, 0 ties.</desc>
+<rect width="1080" height="740" rx="19" fill="#160f22"/>
+<g font-family="sans-serif" fill="#f8efff">
+<text x="30" y="43" font-size="28" font-weight="700">Ridge Check</text>
+<text x="30" y="73" font-size="15" fill="#d8c9e9">The food-bank effect did not replicate in the predicted direction across 16 fresh seed blocks.</text>
+<text x="30" y="116" font-size="14" font-weight="700">Seed (hex)</text>
+<text x="251" y="116" font-size="16" font-weight="700">Shared minus partitioned</text>
+<text x="683" y="116" font-size="16" font-weight="700">Bank minus ridge interaction</text>
+<circle cx="251" cy="139" r="4" fill="#f8bc87"/><text x="261" y="143" font-size="13">Food bank</text>
+<rect x="367" y="135" width="8" height="8" fill="#88deef"/><text x="380" y="143" font-size="13">Food bank with ridge</text>
+<text x="683" y="143" font-size="13" fill="#d8c9e9">Positive = more favorable without ridge</text>
+<rect x="21" y="153" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="171" font-size="13" font-family="monospace">52494447455f0001</text>
+<rect x="21" y="183" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="201" font-size="13" font-family="monospace">c9e4dc3bed205001</text>
+<rect x="21" y="213" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="231" font-size="13" font-family="monospace">4180743094e1a001</text>
+<rect x="21" y="243" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="261" font-size="13" font-family="monospace">b91c0c253ca2f001</text>
+<rect x="21" y="273" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="291" font-size="13" font-family="monospace">30b7a419e4644001</text>
+<rect x="21" y="303" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="321" font-size="13" font-family="monospace">a8533c0e8c259001</text>
+<rect x="21" y="333" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="351" font-size="13" font-family="monospace">1feed40333e6e001</text>
+<rect x="21" y="363" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="381" font-size="13" font-family="monospace">978a6bf7dba83001</text>
+<rect x="21" y="393" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="411" font-size="13" font-family="monospace">0f2603ec83698001</text>
+<rect x="21" y="423" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="441" font-size="13" font-family="monospace">86c19be12b2ad001</text>
+<rect x="21" y="453" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="471" font-size="13" font-family="monospace">fe5d33d5d2ec2001</text>
+<rect x="21" y="483" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="501" font-size="13" font-family="monospace">75f8cbca7aad7001</text>
+<rect x="21" y="513" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="531" font-size="13" font-family="monospace">ed9463bf226ec001</text>
+<rect x="21" y="543" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="561" font-size="13" font-family="monospace">652ffbb3ca301001</text>
+<rect x="21" y="573" width="1037" height="29" rx="4" fill="#241833"/><text x="30" y="591" font-size="13" font-family="monospace">dccb93a871f16001</text>
+<rect x="21" y="603" width="1037" height="29" rx="4" fill="#1c142a"/><text x="30" y="621" font-size="13" font-family="monospace">54672b9d19b2b001</text>
+<line x1="411" x2="411" y1="152" y2="635" stroke="#af9bbf" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="260.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">-0.009</text>
+<text x="411.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">0</text>
+<text x="562.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">+0.009</text>
+<line x1="840" x2="840" y1="152" y2="635" stroke="#af9bbf" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="689.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">-0.009</text>
+<text x="840.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">0</text>
+<text x="991.0" y="651" text-anchor="middle" font-size="12" fill="#d8c9e9">+0.009</text>
+<g data-seed="52494447455f0001"><title>Seed 52494447455f0001; 27 paired rosters; food bank -0.003094; ridge -0.003139; interaction +0.000045</title>
+<line x1="359.08" y1="167" x2="358.34" y2="167" stroke="#9787ac" stroke-width="2"/>
+<circle cx="359.08" cy="167" r="5" fill="#f8bc87"/>
+<rect x="353.84" y="163" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="167" x2="840.75" y2="167" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="840.75" cy="167" r="5" fill="#dfc7ff"/></g>
+<g data-seed="c9e4dc3bed205001"><title>Seed c9e4dc3bed205001; 27 paired rosters; food bank +0.000065; ridge +0.000003; interaction +0.000062</title>
+<line x1="412.09" y1="197" x2="411.06" y2="197" stroke="#9787ac" stroke-width="2"/>
+<circle cx="412.09" cy="197" r="5" fill="#f8bc87"/>
+<rect x="406.56" y="193" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="197" x2="841.03" y2="197" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="841.03" cy="197" r="5" fill="#dfc7ff"/></g>
+<g data-seed="4180743094e1a001"><title>Seed 4180743094e1a001; 28 paired rosters; food bank +0.000000; ridge -0.000015; interaction +0.000015</title>
+<line x1="411.00" y1="227" x2="410.75" y2="227" stroke="#9787ac" stroke-width="2"/>
+<circle cx="411.00" cy="227" r="5" fill="#f8bc87"/>
+<rect x="406.25" y="223" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="227" x2="840.25" y2="227" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="840.25" cy="227" r="5" fill="#dfc7ff"/></g>
+<g data-seed="b91c0c253ca2f001"><title>Seed b91c0c253ca2f001; 29 paired rosters; food bank -0.001852; ridge +0.002186; interaction -0.004038</title>
+<line x1="379.93" y1="257" x2="447.68" y2="257" stroke="#9787ac" stroke-width="2"/>
+<circle cx="379.93" cy="257" r="5" fill="#f8bc87"/>
+<rect x="443.18" y="253" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="257" x2="772.26" y2="257" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="772.26" cy="257" r="5" fill="#dfc7ff"/></g>
+<g data-seed="30b7a419e4644001"><title>Seed 30b7a419e4644001; 26 paired rosters; food bank -0.001100; ridge -0.003512; interaction +0.002412</title>
+<line x1="392.54" y1="287" x2="352.08" y2="287" stroke="#9787ac" stroke-width="2"/>
+<circle cx="392.54" cy="287" r="5" fill="#f8bc87"/>
+<rect x="347.58" y="283" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="287" x2="880.46" y2="287" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="880.46" cy="287" r="5" fill="#dfc7ff"/></g>
+<g data-seed="a8533c0e8c259001"><title>Seed a8533c0e8c259001; 28 paired rosters; food bank -0.001076; ridge +0.000901; interaction -0.001977</title>
+<line x1="392.95" y1="317" x2="426.12" y2="317" stroke="#9787ac" stroke-width="2"/>
+<circle cx="392.95" cy="317" r="5" fill="#f8bc87"/>
+<rect x="421.62" y="313" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="317" x2="806.82" y2="317" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="806.82" cy="317" r="5" fill="#dfc7ff"/></g>
+<g data-seed="1feed40333e6e001"><title>Seed 1feed40333e6e001; 28 paired rosters; food bank -0.004605; ridge +0.000065; interaction -0.004669</title>
+<line x1="333.75" y1="347" x2="412.09" y2="347" stroke="#9787ac" stroke-width="2"/>
+<circle cx="333.75" cy="347" r="5" fill="#f8bc87"/>
+<rect x="407.59" y="343" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="347" x2="761.66" y2="347" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="761.66" cy="347" r="5" fill="#dfc7ff"/></g>
+<g data-seed="978a6bf7dba83001"><title>Seed 978a6bf7dba83001; 27 paired rosters; food bank +0.000172; ridge -0.000217; interaction +0.000389</title>
+<line x1="413.88" y1="377" x2="407.36" y2="377" stroke="#9787ac" stroke-width="2"/>
+<circle cx="413.88" cy="377" r="5" fill="#f8bc87"/>
+<rect x="402.86" y="373" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="377" x2="846.52" y2="377" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="846.52" cy="377" r="5" fill="#dfc7ff"/></g>
+<g data-seed="0f2603ec83698001"><title>Seed 0f2603ec83698001; 26 paired rosters; food bank +0.003281; ridge +0.000497; interaction +0.002784</title>
+<line x1="466.05" y1="407" x2="419.34" y2="407" stroke="#9787ac" stroke-width="2"/>
+<circle cx="466.05" cy="407" r="5" fill="#f8bc87"/>
+<rect x="414.84" y="403" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="407" x2="886.71" y2="407" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="886.71" cy="407" r="5" fill="#dfc7ff"/></g>
+<g data-seed="86c19be12b2ad001"><title>Seed 86c19be12b2ad001; 26 paired rosters; food bank -0.000020; ridge +0.003885; interaction -0.003905</title>
+<line x1="410.67" y1="437" x2="476.18" y2="437" stroke="#9787ac" stroke-width="2"/>
+<circle cx="410.67" cy="437" r="5" fill="#f8bc87"/>
+<rect x="471.68" y="433" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="437" x2="774.48" y2="437" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="774.48" cy="437" r="5" fill="#dfc7ff"/></g>
+<g data-seed="fe5d33d5d2ec2001"><title>Seed fe5d33d5d2ec2001; 29 paired rosters; food bank +0.000008; ridge +0.000041; interaction -0.000033</title>
+<line x1="411.14" y1="467" x2="411.69" y2="467" stroke="#9787ac" stroke-width="2"/>
+<circle cx="411.14" cy="467" r="5" fill="#f8bc87"/>
+<rect x="407.19" y="463" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="467" x2="839.45" y2="467" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="839.45" cy="467" r="5" fill="#dfc7ff"/></g>
+<g data-seed="75f8cbca7aad7001"><title>Seed 75f8cbca7aad7001; 19 paired rosters; food bank +0.000244; ridge +0.006058; interaction -0.005814</title>
+<line x1="415.09" y1="497" x2="512.63" y2="497" stroke="#9787ac" stroke-width="2"/>
+<circle cx="415.09" cy="497" r="5" fill="#f8bc87"/>
+<rect x="508.13" y="493" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="497" x2="742.45" y2="497" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="742.45" cy="497" r="5" fill="#dfc7ff"/></g>
+<g data-seed="ed9463bf226ec001"><title>Seed ed9463bf226ec001; 28 paired rosters; food bank -0.002245; ridge -0.000098; interaction -0.002147</title>
+<line x1="373.34" y1="527" x2="409.36" y2="527" stroke="#9787ac" stroke-width="2"/>
+<circle cx="373.34" cy="527" r="5" fill="#f8bc87"/>
+<rect x="404.86" y="523" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="527" x2="803.98" y2="527" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="803.98" cy="527" r="5" fill="#dfc7ff"/></g>
+<g data-seed="652ffbb3ca301001"><title>Seed 652ffbb3ca301001; 31 paired rosters; food bank +0.002899; ridge +0.002107; interaction +0.000792</title>
+<line x1="459.64" y1="557" x2="446.35" y2="557" stroke="#9787ac" stroke-width="2"/>
+<circle cx="459.64" cy="557" r="5" fill="#f8bc87"/>
+<rect x="441.85" y="553" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="557" x2="853.29" y2="557" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="853.29" cy="557" r="5" fill="#dfc7ff"/></g>
+<g data-seed="dccb93a871f16001"><title>Seed dccb93a871f16001; 27 paired rosters; food bank +0.007991; ridge +0.008194; interaction -0.000203</title>
+<line x1="545.07" y1="587" x2="548.48" y2="587" stroke="#9787ac" stroke-width="2"/>
+<circle cx="545.07" cy="587" r="5" fill="#f8bc87"/>
+<rect x="543.98" y="583" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="587" x2="836.59" y2="587" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="836.59" cy="587" r="5" fill="#dfc7ff"/></g>
+<g data-seed="54672b9d19b2b001"><title>Seed 54672b9d19b2b001; 27 paired rosters; food bank +0.002365; ridge -0.000977; interaction +0.003342</title>
+<line x1="450.68" y1="617" x2="394.61" y2="617" stroke="#9787ac" stroke-width="2"/>
+<circle cx="450.68" cy="617" r="5" fill="#f8bc87"/>
+<rect x="390.11" y="613" width="9" height="9" fill="#88deef"/>
+<line x1="840" y1="617" x2="896.07" y2="617" stroke="#bd9ef9" stroke-width="2"/>
+<circle cx="896.07" cy="617" r="5" fill="#dfc7ff"/></g>
+<text x="30" y="672" font-size="15" font-weight="700">8 positive / 8 negative / 0 ties · mean -0.000809 · one-sided exact sign p = 0.598190</text>
+<text x="30" y="691" font-size="13" fill="#d8c9e9">Same scale in both panels. Each row is one seed block; rosters are paired, not independent replicates.</text>
+<text x="30" y="709" font-size="13" fill="#d8c9e9">A lack of directional support is not evidence of equivalence.</text></g></svg>

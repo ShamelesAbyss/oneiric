@@ -118,14 +118,23 @@ pub fn run() -> anyhow::Result<Archive> {
     })
 }
 
-pub fn replay(bytes: &[u8]) -> anyhow::Result<()> {
+fn verified_replay(bytes: &[u8]) -> anyhow::Result<Archive> {
     let archive: Archive = serde_json::from_slice(bytes)?;
     ensure!(archive.protocol == PROTOCOL, "incorrect ridge protocol");
+    let reproduced = run()?;
     ensure!(
-        serde_json::to_vec_pretty(&run()?)? == bytes,
+        serde_json::to_vec_pretty(&reproduced)? == bytes,
         "ridge replay differs"
     );
-    Ok(())
+    Ok(reproduced)
+}
+
+pub fn replay(bytes: &[u8]) -> anyhow::Result<()> {
+    verified_replay(bytes).map(|_| ())
+}
+
+pub fn replay_svg(bytes: &[u8]) -> anyhow::Result<String> {
+    Ok(crate::ridge_observatory::svg(&verified_replay(bytes)?))
 }
 
 #[cfg(test)]

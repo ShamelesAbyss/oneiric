@@ -108,6 +108,9 @@ enum Command {
     AuditChorusRidge {
         #[arg(long)]
         input: PathBuf,
+        /// Write an offline comparison chart only after a successful audit.
+        #[arg(long)]
+        svg: Option<PathBuf>,
     },
     /// Audit a paired study archive without changing it.
     AuditStudy {
@@ -347,9 +350,21 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Some(Command::AuditChorusRidge { input }) => {
+        Some(Command::AuditChorusRidge { input, svg }) => {
             let bytes = persistence::read_study_bytes(&input).context("read ridge archive")?;
-            oneiric::chorus_ridge::replay(&bytes)?;
+            if let Some(path) = svg {
+                let chart = oneiric::chorus_ridge::replay_svg(&bytes)?;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                    .context("create a new ridge chart without overwriting")?;
+                use std::io::Write;
+                file.write_all(chart.as_bytes())?;
+                println!("Saved audited chart to {}", path.display());
+            } else {
+                oneiric::chorus_ridge::replay(&bytes)?;
+            }
             println!("Independent ridge replay matched byte-for-byte.");
             Ok(())
         }
