@@ -39,13 +39,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev xvfb xauth x11-utils mesa-vulkan-drivers imagemagick
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev xvfb xauth x11-utils mesa-vulkan-drivers imagemagick
       - name: Build the exact source revision
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package and verify the extracted Linux build
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          # Use the installed Mesa CPU driver explicitly in the virtual display.
+          export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          test -r "$VK_DRIVER_FILES"
           xvfb-run -a -s '-screen 0 1680x1080x24' python tools/qualify_package.py \
             --binary target/${{ matrix.target }}/release/oneiric --platform linux-x64 \
             --source-sha "$ONEIRIC_SOURCE" --out dist --require-linux-desktop

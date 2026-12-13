@@ -14,6 +14,10 @@
    return. Don't point the test at an existing research archive you need to keep.
 7. Turn off **Ambient motion** if you want a stationary observatory.
 
+On Ubuntu, install `libxkbcommon-x11-0` for X11 keyboard support and an
+appropriate Vulkan driver for your adapter. The qualification runner uses
+the Mesa software Vulkan driver; that is not a hardware benchmark.
+
 A native runner may verify CLI, architecture and checksums without having a
 desktop session. The manifest specifically names whether each desktop window
 was observed; absence of evidence is not a passed desktop test.

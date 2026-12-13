@@ -121,7 +121,9 @@ def native_smoke(binary, root, system, screenshot):
         # provide interactive graphics. A launch/failure is explicitly reported.
         script = """
 $ErrorActionPreference='Stop'
-$p=Start-Process -FilePath $env:ONEIRIC_EXACT -WorkingDirectory $env:ONEIRIC_SMOKE -PassThru
+$out=Join-Path $env:ONEIRIC_SMOKE "gui-stdout.log"
+$err=Join-Path $env:ONEIRIC_SMOKE "gui-stderr.log"
+$p=Start-Process -FilePath $env:ONEIRIC_EXACT -WorkingDirectory $env:ONEIRIC_SMOKE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
 try {
   for($i=0; $i -lt 20; $i++){
     Start-Sleep -Milliseconds 500
@@ -134,14 +136,28 @@ try {
   Write-Output "no_window"
 } finally { if(!$p.HasExited){Stop-Process -Id $p.Id -Force} }
 """
-        result = subprocess.run(["powershell", "-NoProfile", "-Command", script],
-                                env={**os.environ, "ONEIRIC_EXACT": str(binary), "ONEIRIC_SMOKE": str(root)},
-                                text=True, capture_output=True, timeout=30)
-        raw = result.stdout.strip().splitlines()
-        status = raw[-1] if result.returncode == 0 and raw else "launch_error"
-        if status == "native_window_observed":
-            return {"status": status, "backend": "Windows hosted worker"}
-        return {"status": "not_verified", "reason": status, "stderr": result.stderr[-1000:]}
+        attempts = []
+        for backend in (None, "dx12"):
+            env = {**os.environ, "ONEIRIC_EXACT": str(binary), "ONEIRIC_SMOKE": str(root)}
+            if backend is not None:
+                env["WGPU_BACKEND"] = backend
+            for name in ("gui-stdout.log", "gui-stderr.log"):
+                (root / name).unlink(missing_ok=True)
+            result = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            raw = result.stdout.strip().splitlines()
+            status = raw[-1] if result.returncode == 0 and raw else "launch_error"
+            if status == "native_window_observed":
+                return {"status": status, "backend": backend or "default Windows WGPU",
+                        "host": "Windows hosted worker"}
+            diagnostics = result.stderr
+            for name in ("gui-stdout.log", "gui-stderr.log"):
+                path = root / name
+                if path.exists():
+                    diagnostics += "\n" + path.read_text(encoding="utf-8", errors="replace")
+            attempts.append({"backend": backend or "default Windows WGPU", "status": status,
+                             "diagnostics": diagnostics.strip()[-2500:]})
+        return {"status": "not_verified", "attempts": attempts}
 
 
 def verify_extracted(binary, expected_version, root, require_frozen, system, capture):
