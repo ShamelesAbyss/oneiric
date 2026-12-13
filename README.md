@@ -162,7 +162,7 @@ GitHub Actions verifies Linux and Windows builds. Release tags package the x64 d
 
 Both downloads passed sidecar verification. The archives contain an x86-64 Linux ELF executable and an x86-64 Windows PE executable. The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available.
 
-These v0.2.0 packages remain the latest published desktop builds. The v0.3.0 source adds trace-storage controls and is awaiting hosted CI and release packaging.
+These v0.2.0 packages remain the latest published desktop builds. The v0.3.0 source at `d759f05` adds trace-storage controls; [CI run 49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed on Ubuntu and Windows. v0.3.0 release packaging is pending.
 
 ## Project files
 

@@ -4,7 +4,7 @@ Updated: 2026-12-13
 
 ## Repository and current worktree
 
-Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main currently points to `4291f8b`. Original branding commits and files under `docs/brand/` remain preserved. The local working tree contains an uncommitted v0.3.0 research-control increment. The latest published desktop packages remain v0.2.0.
+Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main points to `d759f05`. Original branding commits and files under `docs/brand/` remain preserved. The source/control increment is pushed; the local working tree contains README and handoff status updates that are not yet committed. The latest published desktop packages remain v0.2.0.
 
 Keep changes inside ONEIRIC and do not commit credentials. Honor the requested five-minute interval between build/check operations and before CI-triggering pushes. Inspect actual hosted results before reporting a push or release as successful.
 
@@ -38,12 +38,12 @@ The README, mathematical model, architecture notes, and experimental protocol de
 | 44043 | `b89c171c67b19681` |
 | 44044 | `5e15474eebda8430` |
 
-`cargo clippy --all-targets --locked -- -D warnings` passed. `cargo fmt --all -- --check` and `git diff --check` passed. Hosted CI for the new commit remains pending. The GUI has not been visually launched in a desktop session.
+`cargo clippy --all-targets --locked -- -D warnings` passed. `cargo fmt --all -- --check` and `git diff --check` passed. Hosted CI run [49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed for `d759f05` on Ubuntu and Windows. The v0.3.0 native release has not been published yet. The GUI has not been visually launched in a desktop session.
 
 ## Next steps
 
-1. Commit and push the complete source/docs/handoff checkpoint after the requested interval. Verify Ubuntu and Windows hosted CI for its exact commit.
-2. After stable cross-platform CI, build and publish v0.3.0 only after the requested cooldown. Download both assets, verify their sidecars and binary types, and update README release links and hashes.
+1. Commit and push the README/handoff status update after the requested interval. Verify Ubuntu and Windows hosted CI for its exact commit.
+2. After that documentation commit passes CI and the requested cooldown elapses, tag `v0.3.0` to build and publish the binaries. Download both assets, verify their sidecars and binary types, and update README release links and hashes.
 3. Next research extensions: compute-matched neutral replay, held-out hazard patterns, yoked transfer, per-agent event logs, and per-seed outcome distributions. Do not claim empirical findings or consciousness.
 
 ## Interpretation boundaries
