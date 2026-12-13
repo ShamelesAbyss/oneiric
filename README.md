@@ -119,6 +119,7 @@ GitHub Actions verifies the Linux and Windows builds. Tagging a `v*` release pro
 - `src/main.rs`: desktop default and headless `run`, `init`, and `resume` commands.
 - `benches/reproducibility.rs`: fixed-seed benchmark and state fingerprints.
 - `docs/`: mathematical model, architecture, and research protocol.
+- `docs/brand/`: original identity guide, banner, and orbital emblem retained from the repository's foundational history.
 - `HANDOFF.md`: current checkpoint and a short next-agent handoff.
 
 ## License

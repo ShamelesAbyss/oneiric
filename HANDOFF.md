@@ -6,7 +6,7 @@ Updated: 2026-12-13
 
 - Worktree: `/home/ubuntu/oneiric`, branch `main`.
 - Public repository created for this task: <https://github.com/ShamelesAbyss/oneiric>.
-- Remote `origin` targets that new repository. No unrelated repository was changed.
+- Remote `origin` targets this repository. Its existing four branding commits are being preserved by an unrelated-history merge; the original identity guide and SVG banner/mark are retained under `docs/brand/`.
 - User requested frequent verified pushes and this handoff. At each stable point, update this document, verify the relevant build/tests, commit, and push `main`.
 - Never commit credentials. Keep changes within this repository.
 
@@ -24,16 +24,13 @@ Updated: 2026-12-13
 - `cargo test --all-targets --locked` passed: 11 tests, including cross-thread-count serialized-state equivalence and checkpoint/resume equivalence. The fixed-seed benchmark ran four seeds; runtime values are diagnostics, not scientific outcomes.
 - `cargo clippy --all-targets --locked -- -D warnings` passed.
 - The app and UI compile, but the GUI has not been visually launched in a desktop session in this environment.
-- The GitHub repository exists but the first push is pending the requested five-minute interval before the next build. No commit has been pushed yet.
+- The implementation is committed locally as `592b077`. Its first push was rejected as non-fast-forward because the remote had the earlier branding-only history. The unrelated-history merge is in progress, the current README has been selected and will link the preserved brand guide, and the original brand assets are staged for retention. GitHub Actions has not run yet.
 
 ## Next agent actions
 
-1. Respect the user’s five-minute cooldown between builds. The last local build/check completed at approximately 2026-12-13 00:39:45 Pacific; do not start/push a workflow that triggers the next build before 00:44:45 Pacific.
-2. After the cooldown, push the verified initial commit and inspect the actual GitHub Actions status. Do not assume completion or report success until the hosted run is completed and green.
-3. If CI fails, record the specific failed job and change, wait five minutes before starting the next build/retry, then verify its actual result.
-4. Before producing v0.1.0 binaries, ensure both Windows x64 and Linux x64 package jobs complete and verify the SHA-256 sidecars. The current local host is ARM64 Linux, so GitHub Actions is the x64 packaging path.
-5. Next feature work: add an explicit shared dream environment linking group fragments (separate from the existing local memory-exchange phase), procedural resource-linked visual flecks, interaction and rendering polish, then add tests and push a second stable checkpoint.
-6. Next research controls: compute-matched neutral replay, no-memory and yoked-transfer arms, held-out hazard patterns, multiple seeds with per-seed distributions, and richer behavior/event logs.
+Finish staging the resolved README, this handoff, and retained `docs/brand/` files; complete the merge commit and push `main`. A five-minute cooldown after the last successful local build has elapsed. Inspect the actual Linux and Windows Actions results; if CI fails, document the failure and wait five minutes before the next build/retry. Before tagging a release, confirm both x64 packages and SHA-256 sidecars were produced and verify the checksums; the local machine is ARM64 Linux.
+
+After the first hosted checkpoint is green, implement an explicit shared dream environment linking group fragments (separate from local memory exchange), plus procedural visual flecks tied only to actual world state. Add tests, update the docs/handoff, verify the build, and push another stable checkpoint. Future research controls include compute-matched neutral replay, no-memory and yoked-transfer arms, held-out hazards, multiple seeds with per-seed distributions, and richer event logs.
 
 ## Interpretation and implementation boundaries
 
