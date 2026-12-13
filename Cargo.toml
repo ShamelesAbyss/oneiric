@@ -1,0 +1,36 @@
+[package]
+name = "oneiric"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+description = "A reproducible artificial-life laboratory for studying synthetic memory and bounded dream replay"
+license = "MIT"
+readme = "README.md"
+default-run = "oneiric"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.15"
+
+[[bench]]
+name = "reproducibility"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.bench]
+inherits = "release"
+
+[workspace]
+resolver = "2"

@@ -1,0 +1,6 @@
+/target/
+*.tmp
+oneiric_checkpoint.json
+oneiric_experiment.json
+oneiric_population.svg
+results/

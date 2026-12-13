@@ -1,0 +1,75 @@
+name: Native release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux window-system build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/oneiric-${{ matrix.platform }}
+          cp target/${{ matrix.target }}/release/oneiric dist/oneiric-${{ matrix.platform }}/
+          cp README.md LICENSE dist/oneiric-${{ matrix.platform }}/
+          tar -C dist -czf dist/oneiric-${{ matrix.platform }}.tar.gz oneiric-${{ matrix.platform }}
+          cd dist
+          sha256sum oneiric-${{ matrix.platform }}.tar.gz > oneiric-${{ matrix.platform }}.tar.gz.sha256
+      - name: Package Windows executable archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/oneiric-${{ matrix.platform }} | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/oneiric.exe dist/oneiric-${{ matrix.platform }}/
+          Copy-Item README.md,LICENSE dist/oneiric-${{ matrix.platform }}/
+          Compress-Archive -Path dist/oneiric-${{ matrix.platform }} -DestinationPath dist/oneiric-${{ matrix.platform }}.zip
+          $hash = (Get-FileHash dist/oneiric-${{ matrix.platform }}.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  oneiric-${{ matrix.platform }}.zip" | Out-File -Encoding ascii dist/oneiric-${{ matrix.platform }}.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneiric-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: package
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: oneiric-*
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/*

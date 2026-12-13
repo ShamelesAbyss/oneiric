@@ -1,0 +1,242 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::collections::VecDeque;
+
+pub const ACTION_COUNT: usize = 5;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cue {
+    Resource,
+    Threat,
+    Scarcity,
+    Social,
+}
+
+impl Cue {
+    pub fn symbol_code(self) -> u16 {
+        match self {
+            Self::Resource => 1,
+            Self::Threat => 2,
+            Self::Scarcity => 3,
+            Self::Social => 4,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DreamNode {
+    pub id: u64,
+    pub parent_id: Option<u64>,
+    pub organism_id: u64,
+    pub memory_id: u64,
+    pub tick: u64,
+    pub cue: Cue,
+    pub action: u8,
+    pub valence: f32,
+    pub symbol: u16,
+    pub depth: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Memory {
+    pub id: u64,
+    pub cue: Cue,
+    /// Relative action index: stay, north, east, south, west.
+    pub action: u8,
+    /// Programmed reward proxy, not a felt emotion.
+    pub valence: f32,
+    pub salience: f32,
+    pub created_tick: u64,
+    pub source_id: u64,
+    pub symbol: u16,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Genome {
+    pub exploration: f32,
+    pub risk_sensitivity: f32,
+    pub sociality: f32,
+    pub learning_rate: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Organism {
+    pub id: u64,
+    pub parent_id: Option<u64>,
+    pub x: u16,
+    pub y: u16,
+    pub energy: f32,
+    pub age: u32,
+    pub genome: Genome,
+    pub memories: VecDeque<Memory>,
+    pub q_values: [f32; ACTION_COUNT],
+    pub last_action: u8,
+    pub food_collected: u32,
+    pub threats_encountered: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LineageRecord {
+    pub id: u64,
+    pub parent_id: Option<u64>,
+    pub birth_tick: u64,
+    pub death_tick: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Treatment {
+    pub dreams: bool,
+    pub exchange: bool,
+    pub learning: bool,
+}
+
+impl Treatment {
+    pub fn code(self) -> &'static str {
+        match (self.dreams, self.exchange, self.learning) {
+            (false, false, false) => "awake-isolated-no-learning",
+            (false, false, true) => "awake-isolated-learning",
+            (false, true, false) => "awake-exchange-no-learning",
+            (false, true, true) => "awake-exchange-learning",
+            (true, false, false) => "dream-isolated-no-learning",
+            (true, false, true) => "dream-isolated-learning",
+            (true, true, false) => "dream-exchange-no-learning",
+            (true, true, true) => "dream-exchange-learning",
+        }
+    }
+}
+
+pub const FACTORIAL_ARMS: [Treatment; 8] = [
+    Treatment {
+        dreams: false,
+        exchange: false,
+        learning: false,
+    },
+    Treatment {
+        dreams: false,
+        exchange: false,
+        learning: true,
+    },
+    Treatment {
+        dreams: false,
+        exchange: true,
+        learning: false,
+    },
+    Treatment {
+        dreams: false,
+        exchange: true,
+        learning: true,
+    },
+    Treatment {
+        dreams: true,
+        exchange: false,
+        learning: false,
+    },
+    Treatment {
+        dreams: true,
+        exchange: false,
+        learning: true,
+    },
+    Treatment {
+        dreams: true,
+        exchange: true,
+        learning: false,
+    },
+    Treatment {
+        dreams: true,
+        exchange: true,
+        learning: true,
+    },
+];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RunConfig {
+    pub seed: u64,
+    pub ticks: u64,
+    pub population: usize,
+    pub world_width: u16,
+    pub world_height: u16,
+    pub memory_capacity: usize,
+    pub dream_interval: u64,
+    pub exchange_interval: u64,
+    pub recursion_depth: u8,
+    pub dream_node_budget: usize,
+    pub render_instance_budget: usize,
+}
+
+impl Default for RunConfig {
+    fn default() -> Self {
+        Self {
+            seed: 44_041,
+            ticks: 1_000,
+            population: 64,
+            world_width: 48,
+            world_height: 48,
+            memory_capacity: 32,
+            dream_interval: 12,
+            exchange_interval: 8,
+            recursion_depth: 3,
+            dream_node_budget: 48,
+            render_instance_budget: 8_192,
+        }
+    }
+}
+
+impl RunConfig {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.population > 0, "population must be nonzero");
+        anyhow::ensure!(
+            self.world_width >= 4 && self.world_height >= 4,
+            "world dimensions must be at least 4x4"
+        );
+        anyhow::ensure!(
+            self.world_width <= 512 && self.world_height <= 512,
+            "world dimensions are limited to 512x512"
+        );
+        anyhow::ensure!(
+            self.ticks <= 10_000_000,
+            "tick count exceeds the safety limit"
+        );
+        anyhow::ensure!(
+            self.memory_capacity <= 512,
+            "memory capacity exceeds the safety limit"
+        );
+        anyhow::ensure!(
+            (1..=16).contains(&self.recursion_depth),
+            "recursion depth must be between 1 and 16"
+        );
+        anyhow::ensure!(
+            (1..=16_384).contains(&self.dream_node_budget),
+            "dream node budget must be between 1 and 16384"
+        );
+        anyhow::ensure!(
+            self.render_instance_budget > 0,
+            "render budget must be nonzero"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SimStats {
+    pub births: u64,
+    pub deaths: u64,
+    pub food_units: u64,
+    pub threat_events: u64,
+    pub dream_sessions: u64,
+    pub dream_nodes: u64,
+    pub recursive_nodes: u64,
+    pub exchange_copies: u64,
+    pub symbol_counts: BTreeMap<u16, u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TelemetryPoint {
+    pub tick: u64,
+    pub population: u32,
+    pub mean_energy: f32,
+    pub food_units: u64,
+    pub threat_events: u64,
+    pub dream_nodes: u64,
+    pub exchange_copies: u64,
+}

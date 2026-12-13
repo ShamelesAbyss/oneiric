@@ -1,0 +1,988 @@
+use crate::experiment::{self, ExperimentArchive};
+use crate::model::{FACTORIAL_ARMS, RunConfig, Treatment};
+use crate::observatory;
+use crate::persistence;
+use crate::sim::Simulation;
+use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Waking,
+    Dreams,
+    Memory,
+    Genealogy,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dimension {
+    TwoD,
+    ThreeD,
+}
+
+pub fn launch() -> anyhow::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1600.0, 1020.0])
+            .with_min_inner_size([1120.0, 760.0]),
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "ONEIRIC · Artificial Dream Architecture",
+        options,
+        Box::new(|cc| Ok(Box::new(OneiricApp::new(cc)))),
+    )?;
+    Ok(())
+}
+
+struct OneiricApp {
+    sim: Simulation,
+    view: View,
+    dimension: Dimension,
+    running: bool,
+    speed: f32,
+    accumulator: f32,
+    selected_id: Option<u64>,
+    target_yaw: f32,
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    instance_budget: usize,
+    render_ms: f32,
+    fps: f32,
+    recent_frame_ms: Vec<f32>,
+    last_update: Instant,
+    experiment_ticks: u64,
+    experiment_rx: Option<Receiver<Result<ExperimentArchive, String>>>,
+    experiment: Option<ExperimentArchive>,
+    experiment_status: String,
+    path: String,
+    notice: String,
+    wgpu_active: bool,
+}
+
+impl OneiricApp {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        cc.egui_ctx.set_pixels_per_point(1.0);
+        let _ = cc.wgpu_render_state.as_ref();
+        let config = RunConfig::default();
+        let sim = Simulation::new(config, FACTORIAL_ARMS[7])
+            .expect("default simulation configuration is valid");
+        Self {
+            sim,
+            view: View::Waking,
+            dimension: Dimension::TwoD,
+            running: false,
+            speed: 8.0,
+            accumulator: 0.0,
+            selected_id: None,
+            target_yaw: 0.0,
+            yaw: 0.0,
+            pitch: 0.64,
+            zoom: 1.0,
+            instance_budget: 8192,
+            render_ms: 0.0,
+            fps: 0.0,
+            recent_frame_ms: Vec::new(),
+            last_update: Instant::now(),
+            experiment_ticks: 600,
+            experiment_rx: None,
+            experiment: None,
+            experiment_status: "No factorial run loaded".to_owned(),
+            path: "oneiric_checkpoint.json".to_owned(),
+            notice: "Ready · deterministic seed 44041".to_owned(),
+            wgpu_active: cc.wgpu_render_state.is_some(),
+        }
+    }
+
+    fn restart(&mut self, treatment: Treatment) {
+        match Simulation::new(self.sim.config.clone(), treatment) {
+            Ok(sim) => {
+                self.sim = sim;
+                self.selected_id = None;
+                self.accumulator = 0.0;
+                self.experiment = None;
+                self.notice = format!(
+                    "New run · seed {} · {}",
+                    self.sim.config.seed,
+                    treatment.code()
+                );
+            }
+            Err(e) => self.notice = format!("Restart failed: {e}"),
+        }
+    }
+
+    fn poll_experiment(&mut self) {
+        if let Some(rx) = &self.experiment_rx {
+            match rx.try_recv() {
+                Ok(Ok(result)) => {
+                    self.experiment_status =
+                        format!("Completed · {} replicate(s)", result.replicates.len());
+                    self.experiment = Some(result);
+                    self.experiment_rx = None;
+                }
+                Ok(Err(e)) => {
+                    self.experiment_status = format!("Failed: {e}");
+                    self.experiment_rx = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.experiment_status = "Experiment worker disconnected".to_owned();
+                    self.experiment_rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+
+    fn launch_factorial(&mut self) {
+        if self.experiment_rx.is_some() {
+            return;
+        }
+        let mut cfg = self.sim.config.clone();
+        cfg.ticks = self.experiment_ticks;
+        let (tx, rx) = mpsc::channel();
+        self.experiment_rx = Some(rx);
+        self.experiment_status = format!("Running eight matched-seed arms · {} ticks", cfg.ticks);
+        std::thread::spawn(move || {
+            let _ = tx.send(experiment::run_factorial(cfg, 1).map_err(|e| e.to_string()));
+        });
+    }
+
+    fn theme(ctx: &egui::Context) {
+        let mut visuals = egui::Visuals::dark();
+        visuals.window_fill = Color32::from_rgb(11, 12, 20);
+        visuals.panel_fill = Color32::from_rgb(8, 9, 15);
+        visuals.extreme_bg_color = Color32::from_rgb(5, 6, 10);
+        visuals.faint_bg_color = Color32::from_rgb(17, 18, 29);
+        visuals.override_text_color = Some(Color32::from_rgb(224, 222, 244));
+        visuals.selection.bg_fill = Color32::from_rgb(92, 57, 180);
+        visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(12, 13, 22);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(22, 21, 37);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 31, 77);
+        visuals.widgets.active.bg_fill = Color32::from_rgb(99, 59, 185);
+        visuals.widgets.noninteractive.fg_stroke =
+            Stroke::new(1.0_f32, Color32::from_rgb(154, 149, 183));
+        visuals.window_corner_radius = egui::CornerRadius::same(8);
+        ctx.set_visuals(visuals);
+    }
+
+    fn left_controls(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("oneiric_control_rail").resizable(false).exact_width(305.0).show(ctx, |ui| {
+            ui.add_space(9.0);
+            ui.label(egui::RichText::new("OBSERVATORY CONTROLS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(if self.running { "Ⅱ  PAUSE" } else { "▶  RUN" }).clicked() { self.running = !self.running; }
+                if ui.button("STEP").clicked() { self.sim.step(); }
+                if ui.button("RESET").clicked() { self.restart(self.sim.treatment); }
+            });
+            ui.add_space(6.0);
+            ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
+            ui.add(egui::Slider::new(&mut self.speed, 0.25..=60.0).logarithmic(true).text("ticks / s"));
+            ui.add_space(10.0);
+            ui.separator();
+            ui.label(egui::RichText::new("FACTORIAL CONDITIONS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
+            let mut arm_idx = FACTORIAL_ARMS.iter().position(|a| a.code() == self.sim.treatment.code()).unwrap_or(7);
+            egui::ComboBox::from_id_salt("arm_select").selected_text(self.sim.treatment.code())
+                .width(275.0).show_ui(ui, |ui| {
+                    for (i, arm) in FACTORIAL_ARMS.iter().enumerate() {
+                        ui.selectable_value(&mut arm_idx, i, arm.code());
+                    }
+                });
+            if FACTORIAL_ARMS[arm_idx].code() != self.sim.treatment.code() {
+                self.restart(FACTORIAL_ARMS[arm_idx]);
+            }
+            ui.horizontal_wrapped(|ui| {
+                flag(ui, "DREAMS", self.sim.treatment.dreams);
+                flag(ui, "EXCHANGE", self.sim.treatment.exchange);
+                flag(ui, "LEARNING", self.sim.treatment.learning);
+            });
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
+            ui.add(egui::Slider::new(&mut self.experiment_ticks, 100..=5_000).text("ticks / arm"));
+            if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 2×2×2 COMPARISON")).clicked() { self.launch_factorial(); }
+            ui.label(egui::RichText::new(&self.experiment_status).size(10.5).color(Color32::from_rgb(164, 160, 187)));
+            if let Some(exp) = &self.experiment
+                && let Some(rep) = exp.replicates.first()
+            {
+                    egui::ScrollArea::vertical().max_height(142.0).show(ui, |ui| {
+                        egui::Grid::new("factorial_metrics").striped(true).show(ui, |ui| {
+                            ui.label("ARM"); ui.label("POP"); ui.label("FOOD / agent"); ui.end_row();
+                            for (i, arm) in rep.arms.iter().enumerate() {
+                                ui.colored_label(Color32::from_rgb(184, 158, 255), &arm.code);
+                                ui.label(arm.outcome.population_final.to_string());
+                                ui.label(format!("{:.1}", arm.outcome.food_per_initial_agent));
+                                ui.end_row(); let _ = i;
+                            }
+                        });
+                    });
+            }
+            ui.add_space(7.0);
+            ui.separator();
+            ui.label(egui::RichText::new("PERSISTENCE · GPU BUDGET").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
+            ui.horizontal(|ui| { ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(195.0));
+                if ui.button("SAVE").clicked() { self.notice = match persistence::save_checkpoint(&self.path, &self.sim) { Ok(()) => format!("Checkpoint saved · {}", self.path), Err(e) => format!("Save failed: {e}") }; }
+                if ui.button("LOAD").clicked() { self.notice = match persistence::load_checkpoint(&self.path) { Ok(sim) => { self.sim = sim; format!("Checkpoint loaded · tick {}", self.sim.tick) }, Err(e) => format!("Load failed: {e}") }; }
+            });
+            ui.add(egui::Slider::new(&mut self.instance_budget, 256..=32_768).logarithmic(true).text("draw-instance budget"));
+            ui.add(egui::DragValue::new(&mut self.sim.config.seed).prefix("seed "));
+            ui.add_space(8.0);
+            ui.separator();
+            ui.label(egui::RichText::new("LIVE INSTRUMENTATION").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
+            ui.label(format!("organisms    {:>6}", self.sim.population.len()));
+            ui.label(format!("memory traces {:>6}", self.sim.population.iter().map(|o| o.memories.len()).sum::<usize>()));
+            ui.label(format!("dream nodes  {:>6}", self.sim.stats.dream_nodes));
+            ui.label(format!("recursive    {:>6}", self.sim.stats.recursive_nodes));
+            ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
+            ui.label(format!("GPU frame     {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
+            ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
+            ui.add_space(8.0);
+            ui.separator();
+            ui.label(egui::RichText::new(&self.notice).size(10.5).color(Color32::from_rgb(145, 143, 166)));
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("MODEL NOTE").size(10.0).strong().color(Color32::from_rgb(255, 184, 92)));
+            ui.label(egui::RichText::new("“Dream” denotes programmed offline memory replay. Emotional values are numeric proxies; no subjective experience is measured or claimed.").size(10.5).color(Color32::from_rgb(173, 166, 182)));
+        });
+    }
+
+    fn topbar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("brand_bar")
+            .exact_height(62.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(5.0);
+                    ui.label(
+                        egui::RichText::new("◉")
+                            .size(30.0)
+                            .color(Color32::from_rgb(191, 116, 255)),
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new("ONEIRIC")
+                                .size(20.0)
+                                .strong()
+                                .color(Color32::from_rgb(237, 232, 255)),
+                        );
+                        ui.label(
+                            egui::RichText::new("EXPERIMENTAL ARTIFICIAL DREAM ARCHITECTURE")
+                                .size(9.5)
+                                .color(Color32::from_rgb(141, 132, 177)),
+                        );
+                    });
+                    ui.add_space(24.0);
+                    ui.separator();
+                    ui.selectable_value(&mut self.view, View::Waking, "01  WAKING WORLD");
+                    ui.selectable_value(&mut self.view, View::Dreams, "02  DREAM STRUCTURE");
+                    ui.selectable_value(&mut self.view, View::Memory, "03  MEMORY NETWORK");
+                    ui.selectable_value(&mut self.view, View::Genealogy, "04  LINEAGE");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.selectable_value(&mut self.dimension, Dimension::ThreeD, "3D ORBIT");
+                        ui.selectable_value(&mut self.dimension, Dimension::TwoD, "2D FIELD");
+                        ui.add_space(14.0);
+                        ui.label(egui::RichText::new("● LIVE STATE").size(10.0).color(
+                            if self.running {
+                                Color32::from_rgb(73, 228, 183)
+                            } else {
+                                Color32::from_rgb(157, 151, 173)
+                            },
+                        ));
+                    });
+                });
+            });
+    }
+
+    fn draw_main(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(6, 7, 12))
+                    .inner_margin(12.0),
+            )
+            .show(ctx, |ui| {
+                let available_h = ui.available_height();
+                let view_h = (available_h - 218.0).max(260.0);
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), view_h),
+                    Sense::click_and_drag(),
+                );
+                let painter = ui.painter_at(rect);
+                painter.rect_filled(rect, 7.0, Color32::from_rgb(8, 9, 15));
+                painter.rect_stroke(
+                    rect,
+                    7.0,
+                    Stroke::new(1.0_f32, Color32::from_rgb(35, 32, 55)),
+                    egui::StrokeKind::Inside,
+                );
+                if response.dragged() && self.dimension == Dimension::ThreeD {
+                    let d = response.drag_delta();
+                    self.target_yaw += d.x * 0.006;
+                    self.pitch = (self.pitch - d.y * 0.004).clamp(0.12, 1.35);
+                }
+                if response.hovered() {
+                    let scroll = ui.input(|i| i.raw_scroll_delta.y);
+                    if scroll != 0.0 {
+                        self.zoom = (self.zoom * (1.0 + scroll * 0.001)).clamp(0.45, 2.5);
+                    }
+                }
+                self.yaw += (self.target_yaw - self.yaw) * 0.15;
+                match self.view {
+                    View::Waking => self.draw_world(&painter, rect),
+                    View::Dreams => self.draw_dreams(&painter, rect),
+                    View::Memory => self.draw_memory(&painter, rect),
+                    View::Genealogy => self.draw_genealogy(&painter, rect),
+                }
+                if response.clicked()
+                    && self.view == View::Waking
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    self.select_nearest(rect, pointer);
+                }
+                self.draw_chart(ui);
+            });
+    }
+
+    fn draw_world(&self, painter: &egui::Painter, rect: Rect) {
+        let world = &self.sim.world;
+        let cell_w = rect.width() / world.width as f32;
+        let cell_h = rect.height() / world.height as f32;
+        let max = self.instance_budget.max(1);
+        let stride = ((world.food.len() as f32 / max as f32).sqrt().ceil() as usize).max(1);
+        let mut tile_count = 0usize;
+        for y in (0..world.height).step_by(stride) {
+            for x in (0..world.width).step_by(stride) {
+                if tile_count >= max {
+                    break;
+                }
+                let i = world.index(x, y);
+                let food = world.food[i].clamp(0.0, 1.0);
+                let hazard = world.hazard[i].clamp(0.0, 0.2) / 0.2;
+                let c = Color32::from_rgb(
+                    (14.0 + 35.0 * food + 16.0 * hazard) as u8,
+                    (14.0 + 17.0 * food) as u8,
+                    (23.0 + 42.0 * food + 35.0 * hazard) as u8,
+                );
+                let r = Rect::from_min_size(
+                    Pos2::new(
+                        rect.left() + x as f32 * cell_w,
+                        rect.top() + y as f32 * cell_h,
+                    ),
+                    Vec2::new(cell_w * stride as f32 + 0.5, cell_h * stride as f32 + 0.5),
+                );
+                painter.rect_filled(r, 0.0, c);
+                if hazard > 0.68 {
+                    painter.circle_filled(r.center(), 1.3, Color32::from_rgb(192, 63, 107));
+                }
+                tile_count += 1;
+            }
+        }
+        let cap = self.instance_budget.saturating_sub(tile_count).max(32);
+        let points = projected_positions(
+            &self.sim,
+            rect,
+            self.dimension,
+            self.yaw,
+            self.pitch,
+            self.zoom,
+        );
+        for &(idx, pos, depth) in &points {
+            if idx >= cap {
+                break;
+            }
+            let org = &self.sim.population[idx];
+            let hue = (org.energy / 9.0).clamp(0.0, 1.0);
+            let color =
+                Color32::from_rgb((118.0 + 103.0 * hue) as u8, (80.0 + 116.0 * hue) as u8, 255);
+            let size = (2.3 + org.energy.clamp(0.0, 9.0) * 0.32) * self.zoom;
+            painter.circle_filled(
+                pos,
+                size * 2.0,
+                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28),
+            );
+            painter.circle_filled(pos, size, color);
+            if self.selected_id == Some(org.id) {
+                painter.circle_stroke(pos, size + 4.0, Stroke::new(1.5_f32, Color32::WHITE));
+            }
+            let _ = depth;
+        }
+        let (drawn, total) = observatory::render_budget(&self.sim, self.instance_budget);
+        painter.text(
+            rect.left_top() + Vec2::new(14.0, 12.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "HYPNOS · {}  ×  {}    ·    {} agents / {} instances",
+                world.width,
+                world.height,
+                self.sim.population.len(),
+                drawn.min(total)
+            ),
+            FontId::monospace(12.0),
+            Color32::from_rgb(199, 188, 227),
+        );
+        if self.dimension == Dimension::ThreeD {
+            painter.text(
+                rect.right_top() + Vec2::new(-14.0, 12.0),
+                egui::Align2::RIGHT_TOP,
+                "DRAG · ORBIT     SCROLL · ZOOM",
+                FontId::monospace(10.0),
+                Color32::from_rgb(135, 128, 158),
+            );
+        }
+        if let Some(org) = self.selected() {
+            painter.text(
+                rect.left_bottom() + Vec2::new(13.0, -12.0),
+                egui::Align2::LEFT_BOTTOM,
+                format!(
+                    "ID {:04}  ·  energy {:.2}  ·  age {}  ·  {} traces",
+                    org.id,
+                    org.energy,
+                    org.age,
+                    org.memories.len()
+                ),
+                FontId::monospace(11.0),
+                Color32::from_rgb(227, 222, 246),
+            );
+        }
+    }
+
+    fn draw_dreams(&self, painter: &egui::Painter, rect: Rect) {
+        let Some(org) = self.selected() else {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Select an organism in WAKING WORLD to inspect its actual stored memory fragments.",
+                FontId::proportional(16.0),
+                Color32::from_rgb(154, 149, 174),
+            );
+            return;
+        };
+        painter.text(
+            rect.left_top() + Vec2::new(18.0, 18.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "MORPHEUS · organism {} · {} recorded traces · {} dream nodes in cohort",
+                org.id,
+                org.memories.len(),
+                self.sim.stats.dream_nodes
+            ),
+            FontId::monospace(12.0),
+            Color32::from_rgb(210, 196, 255),
+        );
+        if self.sim.dream_history.is_empty() {
+            painter.text(rect.center(),egui::Align2::CENTER_CENTER,"No dream replay nodes have been recorded yet. Enable RUN and wait for a sleep interval; traces appear only when replay executes.",FontId::proportional(15.0),Color32::from_rgb(152,144,170));
+            return;
+        }
+        let nodes: Vec<_> = self
+            .sim
+            .dream_history
+            .iter()
+            .filter(|n| n.organism_id == org.id)
+            .rev()
+            .take(500)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if nodes.is_empty() {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "This organism has not yet entered a recorded replay cycle.",
+                FontId::proportional(15.0),
+                Color32::from_rgb(152, 144, 170),
+            );
+            return;
+        }
+        let inset = 50.0;
+        let xspan = (rect.width() - 2.0 * inset).max(1.0);
+        let yspan = (rect.height() - 2.0 * inset).max(1.0);
+        let max_tick = nodes.iter().map(|n| n.tick).max().unwrap_or(1).max(1) as f32;
+        let max_depth = self.sim.config.recursion_depth.max(1) as f32;
+        let by_id: std::collections::BTreeMap<u64, Pos2> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let x = rect.left()
+                    + inset
+                    + xspan
+                        * ((n.tick as f32 / max_tick * 0.75)
+                            + (i as f32 / nodes.len().max(1) as f32 * 0.25));
+                let y = rect.top() + inset + yspan * (n.depth as f32 / max_depth);
+                (n.id, Pos2::new(x, y))
+            })
+            .collect();
+        for n in &nodes {
+            if let (Some(parent), Some(&a), Some(&b)) = (
+                n.parent_id,
+                by_id.get(&n.id),
+                n.parent_id.and_then(|p| by_id.get(&p)),
+            ) {
+                let _ = parent;
+                painter.line_segment(
+                    [a, b],
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 100, 255, 85)),
+                );
+            }
+        }
+        for (i, n) in nodes.iter().enumerate() {
+            let p = by_id[&n.id];
+            let color = cue_color(n.cue);
+            let r = 3.0 + (n.valence.abs() * 1.8);
+            painter.circle_filled(
+                p,
+                r * 2.8,
+                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 23),
+            );
+            painter.circle_filled(p, r, color);
+            if i % 12 == 0 {
+                painter.text(
+                    p + Vec2::new(0.0, 11.0),
+                    egui::Align2::CENTER_TOP,
+                    format!("{} · d{}", cue_name(n.cue), n.depth),
+                    FontId::monospace(9.0),
+                    Color32::from_rgb(176, 168, 193),
+                );
+            }
+        }
+        painter.text(
+            rect.left_bottom() + Vec2::new(15.0, -12.0),
+            egui::Align2::LEFT_BOTTOM,
+            format!(
+                "{} visible nodes · depth cap {} · per-cycle budget {} · threat fragments {}",
+                nodes.len(),
+                self.sim.config.recursion_depth,
+                self.sim.config.dream_node_budget,
+                nodes
+                    .iter()
+                    .filter(|n| n.cue == crate::model::Cue::Threat)
+                    .count()
+            ),
+            FontId::monospace(10.5),
+            Color32::from_rgb(192, 181, 216),
+        );
+    }
+
+    fn draw_memory(&self, painter: &egui::Painter, rect: Rect) {
+        let Some(org) = self.selected() else {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Select an organism in WAKING WORLD to inspect its memory network.",
+                FontId::proportional(16.0),
+                Color32::from_rgb(154, 149, 174),
+            );
+            return;
+        };
+        painter.text(
+            rect.left_top() + Vec2::new(18.0, 18.0),
+            egui::Align2::LEFT_TOP,
+            format!("MNEMOSYNE · organism {} · associative traces", org.id),
+            FontId::monospace(12.0),
+            Color32::from_rgb(210, 196, 255),
+        );
+        let memories: Vec<_> = org.memories.iter().collect();
+        if memories.is_empty() {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "No memory traces exist for this organism.",
+                FontId::proportional(15.0),
+                Color32::from_rgb(152, 144, 170),
+            );
+            return;
+        }
+        let center = rect.center();
+        let radius = rect.width().min(rect.height()) * 0.34;
+        let positions: Vec<Pos2> = memories
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let angle = (m.id as f32 * 0.000_001)
+                    + (i as f32 * std::f32::consts::TAU / memories.len() as f32);
+                Pos2::new(
+                    center.x + angle.cos() * radius,
+                    center.y + angle.sin() * radius,
+                )
+            })
+            .collect();
+        for i in 0..memories.len() {
+            for j in (i + 1)..memories.len() {
+                if memories[i].cue == memories[j].cue || memories[i].symbol == memories[j].symbol {
+                    painter.line_segment(
+                        [positions[i], positions[j]],
+                        Stroke::new(
+                            if memories[i].symbol == memories[j].symbol {
+                                1.2_f32
+                            } else {
+                                0.55_f32
+                            },
+                            Color32::from_rgba_unmultiplied(
+                                129,
+                                102,
+                                191,
+                                if memories[i].symbol == memories[j].symbol {
+                                    95
+                                } else {
+                                    36
+                                },
+                            ),
+                        ),
+                    );
+                }
+            }
+        }
+        for (i, m) in memories.iter().enumerate() {
+            let p = positions[i];
+            let color = cue_color(m.cue);
+            let r = 3.0 + m.salience * 5.0;
+            painter.circle_filled(
+                p,
+                r * 2.4,
+                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 22),
+            );
+            painter.circle_filled(p, r, color);
+            painter.text(
+                p + Vec2::new(0.0, 11.0),
+                egui::Align2::CENTER_TOP,
+                format!("{} · a{}", cue_name(m.cue), m.action),
+                FontId::monospace(9.0),
+                Color32::from_rgb(182, 175, 198),
+            );
+        }
+        painter.text(
+            rect.left_bottom() + Vec2::new(15.0, -12.0),
+            egui::Align2::LEFT_BOTTOM,
+            format!(
+                "{} nodes · lines = shared cue/symbol · node size = salience",
+                memories.len()
+            ),
+            FontId::monospace(10.5),
+            Color32::from_rgb(192, 181, 216),
+        );
+    }
+
+    fn draw_genealogy(&self, painter: &egui::Painter, rect: Rect) {
+        painter.text(
+            rect.left_top() + Vec2::new(18.0, 18.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "AWAKENING · {} lineage records · {} living · node edge = recorded parent",
+                self.sim.genealogy.len(),
+                self.sim.population.len()
+            ),
+            FontId::monospace(12.0),
+            Color32::from_rgb(210, 196, 255),
+        );
+        if self.sim.genealogy.is_empty() {
+            return;
+        }
+        let budget = self.instance_budget.clamp(32, 4_000);
+        let stride = self.sim.genealogy.len().div_ceil(budget);
+        let records: Vec<_> = self.sim.genealogy.iter().step_by(stride.max(1)).collect();
+        let max_tick = self.sim.tick.max(1) as f32;
+        let left = rect.left() + 55.0;
+        let right = rect.right() - 28.0;
+        let top = rect.top() + 55.0;
+        let bottom = rect.bottom() - 44.0;
+        let row_h = (bottom - top) / records.len().max(1) as f32;
+        let pos: std::collections::BTreeMap<u64, Pos2> = records
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let x = left + (right - left) * (r.birth_tick as f32 / max_tick).clamp(0.0, 1.0);
+                let y = top + row_h * (i as f32 + 0.5);
+                (r.id, Pos2::new(x, y))
+            })
+            .collect();
+        for r in &records {
+            if let (Some(&child_pos), Some(&parent_pos)) =
+                (pos.get(&r.id), r.parent_id.and_then(|id| pos.get(&id)))
+            {
+                painter.line_segment(
+                    [parent_pos, child_pos],
+                    Stroke::new(0.7_f32, Color32::from_rgba_unmultiplied(118, 90, 170, 78)),
+                );
+            }
+        }
+        for r in &records {
+            let Some(&p) = pos.get(&r.id) else {
+                continue;
+            };
+            let c = if self.selected_id == Some(r.id) {
+                Color32::WHITE
+            } else if r.death_tick.is_none() {
+                Color32::from_rgb(95, 226, 188)
+            } else if r.parent_id.is_none() {
+                Color32::from_rgb(190, 124, 255)
+            } else {
+                Color32::from_rgb(105, 97, 129)
+            };
+            painter.circle_filled(
+                p,
+                if self.selected_id == Some(r.id) {
+                    4.5
+                } else {
+                    2.6
+                },
+                c,
+            );
+            if self.selected_id == Some(r.id) {
+                painter.text(
+                    p + Vec2::new(6.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    format!("{}", r.id),
+                    FontId::monospace(9.0),
+                    Color32::WHITE,
+                );
+            }
+        }
+        painter.text(
+            Pos2::new((left + right) * 0.5, rect.bottom() - 12.0),
+            egui::Align2::CENTER_BOTTOM,
+            "birth tick →",
+            FontId::monospace(10.0),
+            Color32::from_rgb(158, 151, 177),
+        );
+        painter.text(
+            rect.right_top() + Vec2::new(-18.0, 18.0),
+            egui::Align2::RIGHT_TOP,
+            "ULTRAVIOLET founder   ·   MINT living   ·   ASH deceased",
+            FontId::monospace(9.5),
+            Color32::from_rgb(150, 141, 168),
+        );
+    }
+
+    fn draw_chart(&self, ui: &mut egui::Ui) {
+        ui.add_space(9.0);
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 6.0, Color32::from_rgb(9, 10, 17));
+        p.rect_stroke(
+            rect,
+            6.0,
+            Stroke::new(1.0_f32, Color32::from_rgb(34, 32, 50)),
+            egui::StrokeKind::Inside,
+        );
+        p.text(
+            rect.left_top() + Vec2::new(13.0, 10.0),
+            egui::Align2::LEFT_TOP,
+            "LIVE TELEMETRY · population and mean energy",
+            FontId::monospace(11.0),
+            Color32::from_rgb(174, 158, 213),
+        );
+        let points = &self.sim.telemetry;
+        if points.len() < 2 {
+            return;
+        }
+        let visible = points.len().min(240);
+        let start = points.len() - visible;
+        let data = &points[start..];
+        let top = rect.top() + 31.0;
+        let bottom = rect.bottom() - 22.0;
+        let left = rect.left() + 42.0;
+        let right = rect.right() - 16.0;
+        let maxp = data.iter().map(|x| x.population).max().unwrap_or(1).max(1) as f32;
+        let pop: Vec<Pos2> = data
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                Pos2::new(
+                    left + (right - left) * i as f32 / (data.len() - 1).max(1) as f32,
+                    bottom - (bottom - top) * v.population as f32 / maxp,
+                )
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            pop,
+            Stroke::new(1.8_f32, Color32::from_rgb(186, 112, 255)),
+        ));
+        let maxe = data
+            .iter()
+            .map(|x| x.mean_energy)
+            .fold(0.0f32, f32::max)
+            .max(1.0);
+        let energy: Vec<Pos2> = data
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                Pos2::new(
+                    left + (right - left) * i as f32 / (data.len() - 1).max(1) as f32,
+                    bottom - (bottom - top) * v.mean_energy / maxe,
+                )
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            energy,
+            Stroke::new(1.5_f32, Color32::from_rgb(72, 207, 223)),
+        ));
+        for y in 0..=2 {
+            let yy = top + (bottom - top) * y as f32 / 2.0;
+            p.line_segment(
+                [Pos2::new(left, yy), Pos2::new(right, yy)],
+                Stroke::new(0.5_f32, Color32::from_rgb(31, 31, 45)),
+            );
+        }
+        p.text(
+            Pos2::new(rect.left() + 8.0, top),
+            egui::Align2::LEFT_TOP,
+            format!("{}", maxp as u32),
+            FontId::monospace(9.0),
+            Color32::from_rgb(145, 141, 165),
+        );
+        p.text(
+            Pos2::new(rect.left() + 8.0, bottom),
+            egui::Align2::LEFT_BOTTOM,
+            "0",
+            FontId::monospace(9.0),
+            Color32::from_rgb(145, 141, 165),
+        );
+        p.text(
+            Pos2::new(right - 5.0, top + 3.0),
+            egui::Align2::RIGHT_TOP,
+            "— population    — mean energy (scaled)",
+            FontId::monospace(9.0),
+            Color32::from_rgb(183, 176, 201),
+        );
+        p.text(
+            Pos2::new(right, bottom + 11.0),
+            egui::Align2::RIGHT_BOTTOM,
+            format!("tick {}", self.sim.tick),
+            FontId::monospace(9.0),
+            Color32::from_rgb(145, 141, 165),
+        );
+    }
+
+    fn selected(&self) -> Option<&crate::model::Organism> {
+        let id = self.selected_id?;
+        self.sim.population.iter().find(|o| o.id == id)
+    }
+
+    fn select_nearest(&mut self, rect: Rect, pointer: Pos2) {
+        let points = projected_positions(
+            &self.sim,
+            rect,
+            self.dimension,
+            self.yaw,
+            self.pitch,
+            self.zoom,
+        );
+        self.selected_id = points
+            .iter()
+            .filter_map(|(idx, pos, _)| {
+                let d = pos.distance(pointer);
+                (d < 14.0).then_some((d, self.sim.population[*idx].id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|x| x.1);
+    }
+}
+
+impl eframe::App for OneiricApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let started = Instant::now();
+        Self::theme(ctx);
+        let now = Instant::now();
+        let dt = (now - self.last_update).as_secs_f32().clamp(0.0, 0.1);
+        self.last_update = now;
+        if dt > 0.0001 {
+            let frame_ms = dt * 1000.0;
+            self.recent_frame_ms.push(frame_ms);
+            if self.recent_frame_ms.len() > 120 {
+                self.recent_frame_ms.remove(0);
+            }
+            self.fps = 1000.0
+                / (self.recent_frame_ms.iter().sum::<f32>() / self.recent_frame_ms.len() as f32)
+                    .max(0.1);
+        }
+        if self.running {
+            self.accumulator += dt * self.speed;
+            let mut steps = 0;
+            while self.accumulator >= 1.0 && steps < 12 {
+                self.sim.step();
+                self.accumulator -= 1.0;
+                steps += 1;
+            }
+            if steps == 12 && self.accumulator > 8.0 {
+                self.accumulator = 8.0;
+            }
+        }
+        self.poll_experiment();
+        self.topbar(ctx);
+        self.left_controls(ctx);
+        self.draw_main(ctx);
+        self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
+        ctx.request_repaint_after(Duration::from_millis(16));
+    }
+}
+
+fn flag(ui: &mut egui::Ui, label: &str, on: bool) {
+    ui.label(
+        egui::RichText::new(if on {
+            format!("● {label}")
+        } else {
+            format!("○ {label}")
+        })
+        .size(9.5)
+        .color(if on {
+            Color32::from_rgb(105, 226, 196)
+        } else {
+            Color32::from_rgb(132, 127, 147)
+        }),
+    );
+}
+fn cue_color(c: crate::model::Cue) -> Color32 {
+    match c {
+        crate::model::Cue::Resource => Color32::from_rgb(79, 226, 184),
+        crate::model::Cue::Threat => Color32::from_rgb(255, 91, 124),
+        crate::model::Cue::Scarcity => Color32::from_rgb(255, 188, 87),
+        crate::model::Cue::Social => Color32::from_rgb(178, 116, 255),
+    }
+}
+fn cue_name(c: crate::model::Cue) -> &'static str {
+    match c {
+        crate::model::Cue::Resource => "resource",
+        crate::model::Cue::Threat => "threat",
+        crate::model::Cue::Scarcity => "scarcity",
+        crate::model::Cue::Social => "social",
+    }
+}
+
+fn projected_positions(
+    sim: &Simulation,
+    rect: Rect,
+    dimension: Dimension,
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+) -> Vec<(usize, Pos2, f32)> {
+    let w = sim.world.width as f32;
+    let h = sim.world.height as f32;
+    let cx = rect.center().x;
+    let cy = rect.center().y + 8.0;
+    let scale = rect.width().min(rect.height()) * 0.72 / w.max(h) * zoom;
+    let mut points: Vec<_> = sim
+        .population
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let x = o.x as f32 - w * 0.5;
+            let y = o.y as f32 - h * 0.5;
+            let (sx, sy, depth) = match dimension {
+                Dimension::TwoD => (x, y, 0.0),
+                Dimension::ThreeD => {
+                    let rx = x * yaw.cos() - y * yaw.sin();
+                    let ry = x * yaw.sin() + y * yaw.cos();
+                    let z = (o.energy - 4.0) * 0.23;
+                    let sy = ry * pitch.cos() - z * pitch.sin();
+                    let depth = ry * pitch.sin() + z * pitch.cos();
+                    let perspective = (1.0 + depth / (w.max(h) * 2.3)).clamp(0.55, 1.45);
+                    (rx * perspective, sy * perspective, depth)
+                }
+            };
+            (i, Pos2::new(cx + sx * scale, cy + sy * scale), depth)
+        })
+        .collect();
+    points.sort_by(|a, b| a.2.total_cmp(&b.2));
+    points
+}

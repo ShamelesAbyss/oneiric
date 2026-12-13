@@ -1,0 +1,169 @@
+use anyhow::Context;
+use clap::{Parser, Subcommand};
+use oneiric::experiment;
+use oneiric::model::{FACTORIAL_ARMS, RunConfig};
+use oneiric::observatory;
+use oneiric::persistence;
+use oneiric::sim::Simulation;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(
+    name = "oneiric",
+    version,
+    about = "ONEIRIC · Experimental Artificial Dream Architecture"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run a paired-seed 2×2×2 factorial experiment without opening a window.
+    Run {
+        #[arg(long, default_value_t = 44_041)]
+        seed: u64,
+        #[arg(long, default_value_t = 1_000)]
+        ticks: u64,
+        #[arg(long, default_value_t = 64)]
+        population: usize,
+        #[arg(long, default_value_t = 48)]
+        width: u16,
+        #[arg(long, default_value_t = 48)]
+        height: u16,
+        #[arg(long, default_value_t = 1)]
+        replicates: u32,
+        #[arg(long, default_value = "oneiric_experiment.json")]
+        output: PathBuf,
+        #[arg(long, default_value = "oneiric_population.svg")]
+        svg: PathBuf,
+    },
+    /// Resume a checkpoint for an exact number of ticks, then atomically save it.
+    Resume {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, default_value_t = 500)]
+        ticks: u64,
+        #[arg(long, default_value = "oneiric_checkpoint.json")]
+        output: PathBuf,
+    },
+    /// Create an initial checkpoint for a selected treatment.
+    Init {
+        #[arg(long, default_value_t = 44_041)]
+        seed: u64,
+        #[arg(long, default_value_t = 64)]
+        population: usize,
+        #[arg(long, default_value = "dream-exchange-learning")]
+        treatment: String,
+        #[arg(long, default_value = "oneiric_checkpoint.json")]
+        output: PathBuf,
+    },
+}
+
+fn main() -> anyhow::Result<()> {
+    match Cli::parse().command {
+        None => oneiric::gui::launch(),
+        Some(Command::Run {
+            seed,
+            ticks,
+            population,
+            width,
+            height,
+            replicates,
+            output,
+            svg,
+        }) => {
+            let config = RunConfig {
+                seed,
+                ticks,
+                population,
+                world_width: width,
+                world_height: height,
+                ..Default::default()
+            };
+            let archive = experiment::run_factorial(config, replicates)?;
+            persistence::save_archive(&output, &archive).context("save experiment archive")?;
+            let first = archive
+                .replicates
+                .first()
+                .context("experiment returned no replicates")?;
+            for arm in &first.arms {
+                let o = &arm.outcome;
+                println!(
+                    "{:<31} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} diversity={} work={} runtime={}us",
+                    arm.code,
+                    o.population_final,
+                    o.survival_fraction,
+                    o.food_per_initial_agent,
+                    o.threat_events_per_initial_agent,
+                    o.dream_nodes,
+                    o.transferred_memories,
+                    o.behavioral_diversity,
+                    o.deterministic_work_units,
+                    o.runtime_micros
+                );
+            }
+            std::fs::write(&svg, observatory::population_svg(&first.arms, 1200, 720))
+                .context("write SVG plot")?;
+            println!(
+                "\nSaved archive: {}\nSaved observed population chart: {}",
+                output.display(),
+                svg.display()
+            );
+            println!(
+                "Matched seeds; wall-clock runtime is instrumentation only. No consciousness claim is implied."
+            );
+            Ok(())
+        }
+        Some(Command::Resume {
+            input,
+            ticks,
+            output,
+        }) => {
+            let mut sim = persistence::load_checkpoint(&input).context("load checkpoint")?;
+            for _ in 0..ticks {
+                sim.step();
+            }
+            persistence::save_checkpoint(&output, &sim).context("save resumed checkpoint")?;
+            println!(
+                "tick={} population={} food={} dreams={} recursive_nodes={} exchanges={} saved={}",
+                sim.tick,
+                sim.population.len(),
+                sim.stats.food_units,
+                sim.stats.dream_nodes,
+                sim.stats.recursive_nodes,
+                sim.stats.exchange_copies,
+                output.display()
+            );
+            Ok(())
+        }
+        Some(Command::Init {
+            seed,
+            population,
+            treatment,
+            output,
+        }) => {
+            let selected = FACTORIAL_ARMS
+                .iter()
+                .find(|a| a.code() == treatment)
+                .copied()
+                .context("treatment must be one of the eight factorial arm codes")?;
+            let config = RunConfig {
+                seed,
+                population,
+                ..Default::default()
+            };
+            let sim = Simulation::new(config, selected)?;
+            persistence::save_checkpoint(&output, &sim)?;
+            println!(
+                "Initial checkpoint · {} · seed {} · population {} · {}",
+                selected.code(),
+                seed,
+                population,
+                output.display()
+            );
+            Ok(())
+        }
+    }
+}

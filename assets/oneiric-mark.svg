@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">ONEIRIC mark</title><desc id="desc">An ultraviolet orbital eye enclosing a branching synthetic memory path.</desc>
+  <defs>
+    <radialGradient id="void" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#17122b"/><stop offset="1" stop-color="#05060b"/></radialGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4a1ff"/><stop offset=".48" stop-color="#9669ff"/><stop offset="1" stop-color="#43dbcf"/></linearGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#void)"/>
+  <circle cx="256" cy="256" r="188" fill="none" stroke="#392766" stroke-width="2"/>
+  <ellipse cx="256" cy="256" rx="185" ry="104" transform="rotate(-32 256 256)" fill="none" stroke="url(#orbit)" stroke-width="9" opacity=".92"/>
+  <ellipse cx="256" cy="256" rx="145" ry="145" fill="none" stroke="#6e4fc1" stroke-width="2" stroke-dasharray="3 15" opacity=".65"/>
+  <path d="M126 271c39-66 83-99 130-99s91 33 130 99c-39 48-82 72-130 72s-91-24-130-72Z" fill="#0c0b16" stroke="#b38cff" stroke-width="5"/>
+  <path d="M170 271h48l23-39 34 78 25-39h42" fill="none" stroke="url(#orbit)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <circle cx="256" cy="271" r="22" fill="#e7c8ff" filter="url(#glow)"/><circle cx="256" cy="271" r="9" fill="#fff"/>
+  <circle cx="109" cy="209" r="7" fill="#53dace"/><circle cx="402" cy="335" r="7" fill="#d66cff"/>
+</svg>
