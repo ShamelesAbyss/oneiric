@@ -1,0 +1,88 @@
+name: Awakening native candidates
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'work/awakening' && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    env:
+      ONEIRIC_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      RAYON_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ONEIRIC_SOURCE }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux window-system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev xvfb xauth x11-utils mesa-vulkan-drivers imagemagick
+      - name: Build the exact source revision
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package and verify the extracted Linux build
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          xvfb-run -a -s '-screen 0 1680x1080x24' python tools/qualify_package.py \
+            --binary target/${{ matrix.target }}/release/oneiric --platform linux-x64 \
+            --source-sha "$ONEIRIC_SOURCE" --out dist --require-linux-desktop
+      - name: Package and verify the extracted Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python tools/qualify_package.py --binary target/${{ matrix.target }}/release/oneiric.exe --platform windows-x64 --source-sha "$env:ONEIRIC_SOURCE" --out dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONEIRIC-candidate-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  verify_assets:
+    needs: package
+    runs-on: ubuntu-22.04
+    env:
+      ONEIRIC_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ONEIRIC_SOURCE }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ONEIRIC-candidate-*
+          path: received
+          merge-multiple: true
+      - run: python tools/index_candidates.py received verified-index
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ONEIRIC-verified-candidate-index
+          path: verified-index/*
+          if-no-files-found: error
+          retention-days: 14

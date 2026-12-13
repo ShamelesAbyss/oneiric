@@ -10,6 +10,10 @@ This is a programmed software model, not a theory of biological sleep. “Dreami
 
 [Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md) · [Aetherium GPU observatory](docs/aetherium-observatory.md) · [Paired held-out study](docs/scientific-method.md)
 
+**v0.4.0 candidate:** [release notes](docs/releases/v0.4.0.md) and
+[native acceptance checklist](docs/releases/native-acceptance.md). Preview
+artifacts do not replace the published v0.3.0 release.
+
 ## Run the observatory
 
 Rust 1.87 or newer is required. The native dependency stack supports Windows and Linux. The observatory needs a working desktop session and a WGPU-capable graphics adapter.
