@@ -4,24 +4,24 @@ Updated: 2026-12-13
 
 ## Repository and current worktree
 
-Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main points to `d759f05`. Original branding commits and files under `docs/brand/` remain preserved. The source/control increment is pushed; the local working tree contains README and handoff status updates that are not yet committed. The latest published desktop packages remain v0.2.0.
+Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main and the annotated `v0.3.0` tag point to `34572131ed91b406f0c5adba9e7d5fc02c6e25a5`. Original branding commits and files under `docs/brand/` remain preserved. README and handoff edits recording the verified v0.3.0 release are local and not yet committed.
 
 Keep changes inside ONEIRIC and do not commit credentials. Honor the requested five-minute interval between build/check operations and before CI-triggering pushes. Inspect actual hosted results before reporting a push or release as successful.
 
-## Published v0.2.0 release
+## Published v0.3.0 release
 
-Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0>. Native release run [49098097867](https://github.com/ShamelesAbyss/oneiric/actions/runs/49098097867) passed for Linux x64 and Windows x64, and its publication job succeeded. Downloaded archives passed SHA-256 sidecar verification. The Linux archive contains an x86-64 ELF executable; the Windows archive contains an x86-64 PE executable.
+Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.3.0>. Native release run [49108349673](https://github.com/ShamelesAbyss/oneiric/actions/runs/49108349673) completed successfully and published Linux x64 and Windows x64 packages. Both downloaded packages passed their SHA-256 sidecar checks.
 
 | Package | Download | SHA-256 |
 | --- | --- | --- |
-| Linux x64 tarball | [oneiric-linux-x64.tar.gz](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz) | `0caee4915e2b40eb5bebadd268b22df2696d90bc1962f297bc9db66519e7fac4` |
-| Windows x64 ZIP | [oneiric-windows-x64.zip](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip) | `d4ce94e312b44712869a979ee44141f4a5c5200fda90cc5de8577e60ac394068` |
+| Linux x64 tarball | [oneiric-linux-x64.tar.gz](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-linux-x64.tar.gz) | `6960673016ff9db6f5ccfa2440efd62f587fea744aa453122eeaa8f3af45e716` |
+| Windows x64 ZIP | [oneiric-windows-x64.zip](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-windows-x64.zip) | `e16dec147e63271eab9b19e19d8613d3ceb73d82f451b370d9a8782559fd4e1f` |
 
-The earlier [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available. Its packages were also checksum-verified.
+`file` identified the Linux executable as ELF 64-bit x86-64 and the Windows executable as PE32+ x86-64. The earlier [v0.2.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0) remains available. Its Linux SHA-256 is `0caee4915e2b40eb5bebadd268b22df2696d90bc1962f297bc9db66519e7fac4`; Windows SHA-256 is `d4ce94e312b44712869a979ee44141f4a5c5200fda90cc5de8577e60ac394068`. The [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) is also available.
 
 ## Implemented v0.3.0 research control
 
-The source package and model version are now `0.3.0` / `oneiric-model-0.3.0`. This increment adds a trace-storage factor to the experiment, preserving the original 16 treatment names and order before appending 16 matched no-trace-storage arms. Legacy serialized treatments default the new flag to storage enabled. Experiment archive schema is version 2.
+The source package and model version are `0.3.0` / `oneiric-model-0.3.0`. This increment adds a trace-storage factor to the experiment, preserving the original 16 treatment names and order before appending 16 matched no-trace-storage arms. Legacy serialized treatments default the new flag to storage enabled. Experiment archive schema is version 2.
 
 Trace-storage-off conditions skip event encoding, recall, replay, waking exchange, and shared-scene composition. The learning toggle remains composite: immediate reward-driven Q updates still operate when learning is enabled, while recall and trace-derived updates need stored traces. The clean three-condition comparison is limited to awake, isolated, non-shared arms: no traces/no learning; traces stored without recall or learning; traces stored with learning. The design does not separate recall from Q-value learning.
 
@@ -38,13 +38,12 @@ The README, mathematical model, architecture notes, and experimental protocol de
 | 44043 | `b89c171c67b19681` |
 | 44044 | `5e15474eebda8430` |
 
-`cargo clippy --all-targets --locked -- -D warnings` passed. `cargo fmt --all -- --check` and `git diff --check` passed. Hosted CI run [49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed for `d759f05` on Ubuntu and Windows. The v0.3.0 native release has not been published yet. The GUI has not been visually launched in a desktop session.
+`cargo clippy --all-targets --locked -- -D warnings` passed. `cargo fmt --all -- --check` and `git diff --check` passed on the source checkpoint. Hosted CI [49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed for source commit `d759f05` on Ubuntu and Windows. Follow-up CI [49106848419](https://github.com/ShamelesAbyss/oneiric/actions/runs/49106848419) passed for release-target commit `3457213` on Ubuntu and Windows. Native release run [49108349673](https://github.com/ShamelesAbyss/oneiric/actions/runs/49108349673) published v0.3.0 successfully. The released archives and executable formats were checked locally. The GUI has not been visually launched in a desktop session.
 
 ## Next steps
 
-1. Commit and push the README/handoff status update after the requested interval. Verify Ubuntu and Windows hosted CI for its exact commit.
-2. After that documentation commit passes CI and the requested cooldown elapses, tag `v0.3.0` to build and publish the binaries. Download both assets, verify their sidecars and binary types, and update README release links and hashes.
-3. Next research extensions: compute-matched neutral replay, held-out hazard patterns, yoked transfer, per-agent event logs, and per-seed outcome distributions. Do not claim empirical findings or consciousness.
+1. Run `git diff --check`, commit and push the README/handoff release notes after the requested five-minute interval. Verify CI for the exact documentation commit before further CI-triggering actions.
+2. Research extensions: compute-matched neutral replay, held-out hazard patterns, yoked transfer, per-agent event logs, and per-seed outcome distributions. Keep treatment dependencies explicit and do not claim empirical findings or consciousness.
 
 ## Interpretation boundaries
 

@@ -155,14 +155,17 @@ The benchmark uses fixed seeds and prints state fingerprints separately from mea
 
 Checkpoint loading requires a matching model version. No automatic migration from earlier model versions is provided.
 
-GitHub Actions verifies Linux and Windows builds. Release tags package the x64 desktop executable for each platform and publish a SHA-256 sidecar. The [v0.2.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0) was published by successful [native release run 49098097867](https://github.com/ShamelesAbyss/oneiric/actions/runs/49098097867):
+GitHub Actions verifies Linux and Windows builds. Release tags package x64 executables and publish SHA-256 sidecars. The latest [v0.3.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.3.0) was published by successful [native release run 49108349673](https://github.com/ShamelesAbyss/oneiric/actions/runs/49108349673):
 
-- [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz.sha256) · `0caee4915e2b40eb5bebadd268b22df2696d90bc1962f297bc9db66519e7fac4`
-- [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip.sha256) · `d4ce94e312b44712869a979ee44141f4a5c5200fda90cc5de8577e60ac394068`
+- [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-linux-x64.tar.gz) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-linux-x64.tar.gz.sha256) · `6960673016ff9db6f5ccfa2440efd62f587fea744aa453122eeaa8f3af45e716`
+- [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-windows-x64.zip) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-windows-x64.zip.sha256) · `e16dec147e63271eab9b19e19d8613d3ceb73d82f451b370d9a8782559fd4e1f`
 
-Both downloads passed sidecar verification. The archives contain an x86-64 Linux ELF executable and an x86-64 Windows PE executable. The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available.
+Both v0.3.0 downloads passed sidecar verification. The Linux archive contains an x86-64 ELF executable; the Windows archive contains an x86-64 PE32+ executable. The earlier [v0.2.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0) remains available:
 
-These v0.2.0 packages remain the latest published desktop builds. The v0.3.0 source at `d759f05` adds trace-storage controls; [CI run 49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed on Ubuntu and Windows. v0.3.0 release packaging is pending.
+- Linux x64 tarball: [download](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz.sha256) · `0caee4915e2b40eb5bebadd268b22df2696d90bc1962f297bc9db66519e7fac4`
+- Windows x64 ZIP: [download](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip.sha256) · `d4ce94e312b44712869a979ee44141f4a5c5200fda90cc5de8577e60ac394068`
+
+The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available. The v0.3.0 source at [`d759f05`](https://github.com/ShamelesAbyss/oneiric/commit/d759f05) adds trace-storage controls; [CI run 49104880731](https://github.com/ShamelesAbyss/oneiric/actions/runs/49104880731) passed on Ubuntu and Windows. Follow-up [CI run 49106848419](https://github.com/ShamelesAbyss/oneiric/actions/runs/49106848419) passed for the release-target commit `3457213`.
 
 ## Project files
 
