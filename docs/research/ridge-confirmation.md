@@ -40,3 +40,9 @@ cargo run --locked -- audit-chorus-ridge --input ridge-confirmation.json \
 ```
 
 The same exact replay gates both CSVs. **Use the seed table for inference.** It contains one row per independent seed block, with the within-block shared-minus-partitioned effect in each layout and their matched difference. The roster table traces those estimates to paired utilities, harvests, contests, decision budgets and frozen-control checks. Its rows are nested within seeds and must not be counted as independent observations. Hex identifiers preserve all 64 bits; import the identifier columns as text. These exports are deterministic and never overwrite existing files.
+
+## Verify in the native observatory
+
+Open **Ridge Evidence…** in the desktop experiment controls, enter the local path to `ridge-confirmation.json`, and choose **Replay and verify**. A single background job replays the exact archive. It cannot write to the archive or change the live world. Only a successful audit reveals the seed-level table; editing the path clears the prior report.
+
+The `ridge-desk-check` command exercises the same worker without opening a window. It is used by CI, not a replacement for testing the desktop layout.

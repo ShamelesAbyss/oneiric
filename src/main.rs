@@ -118,6 +118,11 @@ enum Command {
         #[arg(long)]
         roster_csv: Option<PathBuf>,
     },
+    /// Exercise the native Ridge Evidence desk worker without opening a window.
+    RidgeDeskCheck {
+        #[arg(long)]
+        input: PathBuf,
+    },
     /// Audit a paired study archive without changing it.
     AuditStudy {
         #[arg(long)]
@@ -385,6 +390,14 @@ fn main() -> anyhow::Result<()> {
                 write(path, verified.roster_csv())?;
             }
             println!("Independent ridge replay matched byte-for-byte.");
+            Ok(())
+        }
+        Some(Command::RidgeDeskCheck { input }) => {
+            let report = oneiric::ridge_desk::start(input)?
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .context("wait for Ridge Evidence worker")?
+                .map_err(anyhow::Error::msg)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
         Some(Command::AuditStudy { input, replay }) => {

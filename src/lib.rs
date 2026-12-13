@@ -17,6 +17,7 @@ pub mod model;
 pub mod nested;
 pub mod observatory;
 pub mod persistence;
+pub mod ridge_desk;
 mod ridge_ledger;
 mod ridge_observatory;
 pub mod rng;

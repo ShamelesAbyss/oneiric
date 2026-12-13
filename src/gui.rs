@@ -89,6 +89,11 @@ struct OneiricApp {
     experiment_rx: Option<Receiver<Result<ExperimentArchive, String>>>,
     experiment: Option<ExperimentArchive>,
     experiment_status: String,
+    ridge_open: bool,
+    ridge_path: String,
+    ridge_job: Option<crate::ridge_desk::Job>,
+    ridge_result: Option<crate::ridge_desk::Report>,
+    ridge_status: String,
     path: String,
     notice: String,
     wgpu_active: bool,
@@ -143,6 +148,11 @@ impl OneiricApp {
             experiment_rx: None,
             experiment: None,
             experiment_status: "No factorial run loaded".to_owned(),
+            ridge_open: false,
+            ridge_path: "ridge-confirmation.json".to_owned(),
+            ridge_job: None,
+            ridge_result: None,
+            ridge_status: "Choose a local Ridge Check archive.".into(),
             path: "oneiric_checkpoint.json".to_owned(),
             notice: "Ready · deterministic seed 44041".to_owned(),
             wgpu_active: cc.wgpu_render_state.is_some(),
@@ -358,6 +368,7 @@ impl OneiricApp {
             ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add(egui::Slider::new(&mut self.experiment_ticks, 100..=5_000).text("ticks / arm"));
             if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 32-ARM COMPARISON")).clicked() { self.launch_factorial(); }
+            if ui.button("Ridge Evidence…").clicked() { self.ridge_open = true; }
             ui.label(egui::RichText::new(&self.experiment_status).size(10.5).color(Color32::from_rgb(164, 160, 187)));
             if let Some(exp) = &self.experiment
                 && let Some(rep) = exp.replicates.first()
@@ -448,6 +459,84 @@ impl OneiricApp {
             ui.label(egui::RichText::new("MODEL NOTE").size(10.0).strong().color(Color32::from_rgb(255, 184, 92)));
             ui.label(egui::RichText::new("“Dream” denotes programmed offline replay or synthetic simulation. Emotional values are numeric proxies; no subjective experience is measured or claimed.").size(10.5).color(Color32::from_rgb(173, 166, 182)));
         });
+    }
+
+    fn ridge_evidence(&mut self, ctx: &egui::Context) {
+        if let Some(job) = &self.ridge_job {
+            match job.try_recv() {
+                Ok(result) => {
+                    self.ridge_job = None;
+                    match result {
+                        Ok(report) => {
+                            self.ridge_result = Some(report);
+                            self.ridge_status =
+                                "Verified · independent replay matched the archive byte-for-byte."
+                                    .into();
+                        }
+                        Err(error) => self.ridge_status = format!("Not verified: {error}"),
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.ridge_job = None;
+                    self.ridge_status = "Not verified: the replay worker disconnected.".into();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(60))
+                }
+            }
+        }
+        if !self.ridge_open {
+            return;
+        }
+        let mut open = self.ridge_open;
+        egui::Window::new("Ridge Evidence").open(&mut open).default_width(660.0)
+            .default_height(475.0).resizable(true).show(ctx, |ui| {
+                ui.label("Open a local ridge-confirmation.json archive. Replay is read-only and runs outside the live observatory.");
+                let ready = self.ridge_job.is_none();
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(ready, egui::TextEdit::singleline(&mut self.ridge_path).desired_width(335.0)).changed() {
+                        self.ridge_result = None;
+                        self.ridge_status = "Choose Replay and verify.".into();
+                    }
+                    if ui.add_enabled(ready && !self.ridge_path.trim().is_empty(), egui::Button::new("Replay and verify")).clicked() {
+                        self.ridge_result = None;
+                        match crate::ridge_desk::start(self.ridge_path.trim().into()) {
+                            Ok(job) => {
+                                self.ridge_job = Some(job);
+                                self.ridge_status = "Replaying 16 fixed seed blocks…".into();
+                                ctx.request_repaint_after(Duration::from_millis(60));
+                            }
+                            Err(e) => self.ridge_status = format!("Not verified: {e:#}"),
+                        }
+                    }
+                    if !ready { ui.spinner(); }
+                });
+                ui.label(&self.ridge_status);
+                if let Some(report) = &self.ridge_result {
+                    ui.separator();
+                    ui.label(egui::RichText::new(format!("{} seed blocks · {} paired rosters",report.blocks.len(),report.paired_rosters)).strong());
+                    ui.label(format!("{} positive / {} negative / {} ties · mean {:+.6} · one-sided sign p {:.6}",
+                        report.positive,report.negative,report.ties,report.mean,report.one_sided_exact_sign_p));
+                    ui.small("Each seed is one independent row. No directional support does not prove the layouts equivalent.");
+                    egui::ScrollArea::vertical().max_height(315.0).show(ui, |ui| {
+                        egui::Grid::new("ridge-evidence-paired-grid").striped(true).spacing([16.0,5.0]).show(ui, |ui| {
+                            for label in ["Seed (hex)", "Rosters", "Bank: shared − rooms", "Ridge: shared − rooms", "Bank − ridge"] {
+                                ui.strong(label);
+                            }
+                            ui.end_row();
+                            for row in &report.blocks {
+                                ui.monospace(format!("{:016x}",row.seed));
+                                ui.monospace(row.paired_rosters.to_string());
+                                ui.monospace(format!("{:+.6}",row.bank_shared_minus_partitioned));
+                                ui.monospace(format!("{:+.6}",row.ridge_shared_minus_partitioned));
+                                ui.monospace(format!("{:+.6}",row.bank_minus_ridge));
+                                ui.end_row();
+                            }
+                        });
+                    });
+                }
+            });
+        self.ridge_open = open;
     }
 
     fn topbar(&mut self, ctx: &egui::Context) {
@@ -1752,6 +1841,7 @@ impl eframe::App for OneiricApp {
             self.left_controls(ctx);
         }
         self.draw_main(ctx, dt);
+        self.ridge_evidence(ctx);
         if self.cinema && self.view != View::Waking {
             let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cinema_hint"));
             ctx.layer_painter(layer).text(

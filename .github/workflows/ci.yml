@@ -71,3 +71,8 @@ jobs:
             ridge-seeds.csv
             ridge-rosters.csv
           if-no-files-found: error
+      - name: Verify native evidence desk worker
+        shell: bash
+        run: |
+          cargo run --release --locked -- ridge-desk-check --input ridge-confirmation.json > ridge-desk-report.json
+          python -c "import json; x=json.load(open('ridge-desk-report.json')); assert len(x['blocks']) == 16 and (x['paired_rosters'],x['positive'],x['negative'],x['ties']) == (433,8,8,0); assert x['one_sided_exact_sign_p'] == 0.5981903076171875"

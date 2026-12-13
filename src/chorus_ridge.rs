@@ -121,6 +121,19 @@ pub fn run() -> anyhow::Result<Archive> {
 pub struct VerifiedArchive(Archive);
 
 impl VerifiedArchive {
+    pub(crate) fn into_desk_report(self) -> crate::ridge_desk::Report {
+        let a = self.0;
+        crate::ridge_desk::Report {
+            paired_rosters: a.blocks.iter().map(|b| b.paired_rosters).sum(),
+            blocks: a.blocks,
+            positive: a.positive,
+            negative: a.negative,
+            ties: a.ties,
+            mean: a.mean_bank_minus_ridge,
+            one_sided_exact_sign_p: a.one_sided_exact_sign_p,
+        }
+    }
+
     pub fn svg(&self) -> String {
         crate::ridge_observatory::svg(&self.0)
     }
