@@ -18,7 +18,8 @@ const ARMS: [Arm; 5] = [
 ];
 const TRAIN_INTERVAL: u64 = 12;
 const TEST_HORIZON: usize = 8;
-const HELDOUT_CASES: usize = 3;
+const HELDOUT_NAMES: [&str; 3] = ["unseen baseline", "crosswind hazard", "offset food shoal"];
+const HELDOUT_CASES: usize = HELDOUT_NAMES.len();
 const BOOTSTRAPS: usize = 2_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -167,7 +168,7 @@ struct Learner {
 
 fn scenario(seed: u64, variant: usize) -> anyhow::Result<(&'static str, [Tile; SIDE * SIDE])> {
     let w = World::new(SIDE as u16, SIDE as u16, seed)?;
-    let name = ["unseen baseline", "crosswind hazard", "offset food shoal"][variant];
+    let name = HELDOUT_NAMES[variant];
     let tiles = std::array::from_fn(|i| {
         let col = i % SIDE;
         let row = i / SIDE;
@@ -362,23 +363,18 @@ fn summarize(name: &str, treatment: Arm, reference: Arm, by_seed: Vec<f64>, seed
     }
 }
 
-pub fn run(config: StudyConfig) -> anyhow::Result<Archive> {
-    config.validate()?;
-    let mut blocks = Vec::with_capacity(usize::from(config.replicates));
-    // An injective schedule for this bounded run: the wrapping odd multiplier
-    // cannot collide at different offsets. Load and test seeds never overlap.
-    let seed_at = |ordinal: u64| {
-        config
-            .seed
-            .wrapping_add(ordinal.wrapping_mul(0x9E37_79B9_7F4A_7C15))
-    };
-    for replicate in 0..u64::from(config.replicates) {
-        let start = replicate * (HELDOUT_CASES as u64 + 1);
-        let train = seed_at(start);
-        let test = std::array::from_fn(|i| seed_at(start + i as u64 + 1));
-        blocks.push(block(train, test, &config)?);
-    }
-    let contrasts = [
+fn block_seeds(seed: u64, replicate: u64) -> (u64, [u64; HELDOUT_CASES]) {
+    // The wrapping odd multiplier is injective across the bounded offsets.
+    let seed_at = |ordinal: u64| seed.wrapping_add(ordinal.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let start = replicate * (HELDOUT_CASES as u64 + 1);
+    (
+        seed_at(start),
+        std::array::from_fn(|i| seed_at(start + i as u64 + 1)),
+    )
+}
+
+fn contrasts_for(seed: u64, blocks: &[SeedBlock]) -> Vec<Contrast> {
+    [
         (
             "recursive vs flat, plastic",
             Arm::RecursivePlastic,
@@ -421,10 +417,20 @@ pub fn run(config: StudyConfig) -> anyhow::Result<Archive> {
             tr,
             co,
             differences,
-            keyed_seed(config.seed, i as u64, 0, 0x0053_5455_4459),
+            keyed_seed(seed, i as u64, 0, 0x0053_5455_4459),
         )
     })
-    .collect();
+    .collect()
+}
+
+pub fn run(config: StudyConfig) -> anyhow::Result<Archive> {
+    config.validate()?;
+    let mut blocks = Vec::with_capacity(usize::from(config.replicates));
+    for replicate in 0..u64::from(config.replicates) {
+        let (train, test) = block_seeds(config.seed, replicate);
+        blocks.push(block(train, test, &config)?);
+    }
+    let contrasts = contrasts_for(config.seed, &blocks);
     Ok(Archive {
         schema_version: 1, model_version: crate::MODEL_VERSION.to_owned(), rng_version: crate::RNG_VERSION.to_owned(),
         config, blocks, contrasts,
@@ -432,10 +438,203 @@ pub fn run(config: StudyConfig) -> anyhow::Result<Archive> {
     })
 }
 
+/// Check evidence structure and derive the published statistics again. This
+/// checks internal consistency, not provenance; independent replay is separate.
+pub fn audit(archive: &Archive) -> anyhow::Result<()> {
+    use anyhow::ensure;
+    ensure!(
+        archive.schema_version == 1,
+        "unsupported study archive schema"
+    );
+    ensure!(
+        archive.model_version == crate::MODEL_VERSION,
+        "unsupported study model"
+    );
+    ensure!(
+        archive.rng_version == crate::RNG_VERSION,
+        "unsupported study RNG"
+    );
+    let config = &archive.config;
+    config.validate()?;
+    ensure!(
+        archive.blocks.len() == usize::from(config.replicates),
+        "wrong seed block count"
+    );
+    let near = |a: f64, b: f64| {
+        a.is_finite()
+            && b.is_finite()
+            && (a - b).abs() <= 8.0 * f64::EPSILON * a.abs().max(b.abs()).max(1.0)
+    };
+    for (i, b) in archive.blocks.iter().enumerate() {
+        ensure!(
+            (b.training_seed, b.heldout_seeds) == block_seeds(config.seed, i as u64),
+            "incorrect training or held-out seed in block {i}"
+        );
+        ensure!(
+            b.waking_founders_alive_after_training <= config.founders,
+            "invalid survival count in block {i}"
+        );
+        ensure!(
+            b.conditions.len() == ARMS.len(),
+            "wrong arm count in block {i}"
+        );
+        ensure!(
+            b.conditions
+                .iter()
+                .all(|row| row.specimens.len() == config.founders),
+            "wrong founder count in block {i}"
+        );
+        let matched = &b.conditions[0].specimens;
+        for (row, arm) in b.conditions.iter().zip(ARMS) {
+            ensure!(row.arm == arm, "incorrect arm order in block {i}");
+            for (id, (s, control)) in row.specimens.iter().zip(matched).enumerate() {
+                ensure!(
+                    s.founder == id as u64 && s.probes.len() == HELDOUT_CASES,
+                    "invalid founder or probe count in block {i}, arm {arm:?}"
+                );
+                ensure!(
+                    s.training_exposures == control.training_exposures
+                        && u64::from(s.training_exposures)
+                            <= config.training_ticks / TRAIN_INTERVAL
+                        && s.matched_training_decisions == control.matched_training_decisions
+                        && s.training_updates <= s.training_exposures,
+                    "unmatched training in block {i}, founder {id}, arm {arm:?}"
+                );
+                let nested_work = nested::layer_count(config.nested_budget, config.nested_depth)
+                    * nested::CHILD_HORIZON;
+                let per_exposure = 2 * (HORIZON + nested_work) as u64;
+                ensure!(
+                    u64::from(s.matched_training_decisions)
+                        == u64::from(s.training_exposures) * per_exposure,
+                    "wrong fixed training work in block {i}, founder {id}"
+                );
+                ensure!(
+                    s.learned_preferences.iter().all(|q| q.is_finite())
+                        && (arm.plastic()
+                            || (s.training_updates == 0 && s.learned_preferences == [0.0; 5])),
+                    "invalid learned state in block {i}, founder {id}, arm {arm:?}"
+                );
+                for (k, p) in s.probes.iter().enumerate() {
+                    ensure!(
+                        p.heldout_seed == b.heldout_seeds[k]
+                            && p.scenario == HELDOUT_NAMES[k]
+                            && p.utility.is_finite()
+                            && p.harvested.is_finite()
+                            && p.harvested >= 0.0
+                            && p.hazard_cost.is_finite()
+                            && p.hazard_cost >= 0.0
+                            && p.actions
+                                .get(usize::from(p.first_action))
+                                .is_some_and(|&n| n > 0)
+                            && p.actions.iter().map(|&n| usize::from(n)).sum::<usize>()
+                                == TEST_HORIZON,
+                        "invalid held-out record in block {i}, founder {id}, arm {arm:?}, probe {k}"
+                    );
+                }
+                if !arm.plastic() {
+                    ensure!(
+                        s.probes == control.probes,
+                        "frozen control changed in block {i}, founder {id}"
+                    );
+                }
+            }
+            let mean = row
+                .specimens
+                .iter()
+                .flat_map(|s| &s.probes)
+                .map(|p| f64::from(p.utility))
+                .sum::<f64>()
+                / (config.founders * HELDOUT_CASES) as f64;
+            ensure!(
+                near(row.mean_heldout_utility, mean),
+                "incorrect held-out mean in block {i}, arm {arm:?}"
+            );
+        }
+    }
+    let derived = contrasts_for(config.seed, &archive.blocks);
+    ensure!(
+        archive.contrasts.len() == derived.len(),
+        "wrong contrast count"
+    );
+    for (given, actual) in archive.contrasts.iter().zip(derived) {
+        let optional = match (given.paired_dz, actual.paired_dz) {
+            (None, None) => true,
+            (Some(x), Some(y)) => (x - y).abs() <= 1e-10 * x.abs().max(y.abs()).max(1.0),
+            _ => false,
+        };
+        ensure!(
+            given.name == actual.name
+                && given.treatment == actual.treatment
+                && given.reference == actual.reference
+                && near(given.mean_difference, actual.mean_difference)
+                && optional
+                && given.by_seed.len() == actual.by_seed.len()
+                && given
+                    .by_seed
+                    .iter()
+                    .zip(actual.by_seed)
+                    .all(|(&x, y)| near(x, y))
+                && given
+                    .percentile_bootstrap_95
+                    .into_iter()
+                    .zip(actual.percentile_bootstrap_95)
+                    .all(|(x, y)| near(x, y)),
+            "incorrect contrast: {}",
+            actual.name
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn study_audits_valid_archives_and_rejects_changed_evidence() {
+        let original = run(StudyConfig {
+            replicates: 4,
+            founders: 4,
+            training_ticks: 24,
+            ..Default::default()
+        })
+        .unwrap();
+        let roundtrip: Archive =
+            serde_json::from_slice(&serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+        audit(&roundtrip).unwrap();
+
+        let mut changed = roundtrip.clone();
+        changed.blocks[0].heldout_seeds[1] = changed.blocks[0].training_seed;
+        assert!(audit(&changed).unwrap_err().to_string().contains("seed"));
+
+        let mut changed = roundtrip.clone();
+        changed.blocks[0].conditions[1].specimens[0].learned_preferences[0] = 0.25;
+        assert!(
+            audit(&changed)
+                .unwrap_err()
+                .to_string()
+                .contains("learned state")
+        );
+
+        let mut changed = roundtrip.clone();
+        changed.blocks[0].conditions[2].specimens[0].matched_training_decisions += 1;
+        assert!(
+            audit(&changed)
+                .unwrap_err()
+                .to_string()
+                .contains("training")
+        );
+
+        let mut changed = roundtrip;
+        changed.contrasts[0].percentile_bootstrap_95[1] += 0.001;
+        assert!(
+            audit(&changed)
+                .unwrap_err()
+                .to_string()
+                .contains("contrast")
+        );
+    }
 
     #[test]
     fn effects_operate_on_seed_blocks_and_keep_null_result() {

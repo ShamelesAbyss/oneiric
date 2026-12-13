@@ -6,6 +6,7 @@ use std::path::Path;
 
 const CHECKPOINT_BYTES: u64 = 128 * 1024 * 1024;
 const ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const STUDY_BYTES: u64 = 64 * 1024 * 1024;
 const CHECKPOINT_SCHEMA: u32 = 1;
 
 #[derive(Serialize)]
@@ -122,7 +123,23 @@ pub fn save_archive(path: impl AsRef<Path>, archive: &ExperimentArchive) -> anyh
 }
 
 pub fn save_study(path: impl AsRef<Path>, archive: &crate::study::Archive) -> anyhow::Result<()> {
-    atomic_json(path.as_ref(), archive, 64 * 1024 * 1024)
+    atomic_json(path.as_ref(), archive, STUDY_BYTES)
+}
+
+pub fn read_study_bytes(path: impl AsRef<Path>) -> anyhow::Result<Vec<u8>> {
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(
+        metadata.is_file() && metadata.len() <= STUDY_BYTES,
+        "study archive must be a regular file at most 64 MiB"
+    );
+    let mut bytes = Vec::new();
+    file.take(STUDY_BYTES + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= STUDY_BYTES,
+        "study archive grew beyond its byte budget"
+    );
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -130,6 +147,22 @@ mod tests {
     use super::*;
     use crate::model::{FACTORIAL_ARMS, RunConfig};
     use tempfile::tempdir;
+
+    #[test]
+    fn oversized_study_is_rejected_before_deserialization() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("oversized-study.json");
+        File::create(&path)
+            .unwrap()
+            .set_len(STUDY_BYTES + 1)
+            .unwrap();
+        assert!(
+            read_study_bytes(path)
+                .unwrap_err()
+                .to_string()
+                .contains("64 MiB")
+        );
+    }
 
     #[test]
     fn failed_bounded_write_does_not_replace_existing_checkpoint_or_sibling() {

@@ -66,6 +66,14 @@ enum Command {
         #[arg(long, default_value = "oneiric_study.json")]
         output: PathBuf,
     },
+    /// Audit a paired study archive without changing it.
+    AuditStudy {
+        #[arg(long)]
+        input: PathBuf,
+        /// Independently rerun the study and require canonical bytes to match.
+        #[arg(long)]
+        replay: bool,
+    },
     /// Resume a checkpoint for an exact number of ticks, then atomically save it.
     Resume {
         #[arg(long)]
@@ -190,6 +198,30 @@ fn main() -> anyhow::Result<()> {
                 );
             }
             println!("Saved deterministic study: {}", output.display());
+            Ok(())
+        }
+        Some(Command::AuditStudy { input, replay }) => {
+            let bytes = persistence::read_study_bytes(&input).context("read study archive")?;
+            let archive: oneiric::study::Archive =
+                serde_json::from_slice(&bytes).context("parse study archive")?;
+            oneiric::study::audit(&archive).context("study archive is inconsistent")?;
+            if replay {
+                let reproduced = oneiric::study::run(archive.config.clone())?;
+                anyhow::ensure!(
+                    serde_json::to_vec_pretty(&reproduced)? == bytes,
+                    "independent replay did not reproduce the canonical archive bytes"
+                );
+            }
+            println!(
+                "Study audit passed: {} paired seed blocks, {} contrasts. {}",
+                archive.blocks.len(),
+                archive.contrasts.len(),
+                if replay {
+                    "Independent replay matched byte-for-byte."
+                } else {
+                    "Internally consistent; independent replay not requested."
+                }
+            );
             Ok(())
         }
         Some(Command::Resume {

@@ -74,3 +74,19 @@ uncompressed archive bytes: SHA-256
 `03ae3e2e8e489cb3deaa38c0c97081e3f9a9434d1d14dee26c417659a1f50c38`.
 The gzip artifact SHA-256 is
 `b11da4c51def955869a0ed2ba8e5ebfd897a9185fd8010ebd38ed92ace7ddc05`.
+
+## Auditing an archive
+
+```sh
+gzip -dc docs/research/nested-44041-study.json.gz > study.json
+oneiric audit-study --input study.json
+oneiric audit-study --input study.json --replay
+```
+
+The first command in ONEIRIC is a read-only consistency check. It reconstructs
+the seed schedule, checks work budgets and matched per-founder exposure,
+verifies frozen behavior, and recomputes each recorded seed-level contrast.
+A coherent but invented archive can still pass that check. The optional replay
+reruns the experiment and compares canonical JSON bytes; editing the formatting
+or using a different model may fail that stronger check. Neither check
+establishes an effect or replaces the independent reproduction of a study.
