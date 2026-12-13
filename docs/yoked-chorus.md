@@ -91,3 +91,14 @@ descriptive totals, not extra independent evidence. The chart has no scripts
 or external dependencies and does not overwrite an existing output.
 
 [Open the chart generated from the published 12-seed archive](research/chorus-44041-observatory.svg).
+
+## Probe positive control
+
+A separate deterministic regression fixture places one agent beside a single
+harvestable cell in an otherwise empty, hazard-free habitat. The unchanged
+policy and its frozen twin stay put; an otherwise identical policy with an
+explicit, bounded east value bias moves east first and collects one harvest.
+The check uses the same waking chooser, harvest rules, and utility calculation
+as the real experiment, including the movement penalty. It tests whether the
+probe can register this known positive change, not whether dreaming learns it.
+The fixture does not contribute data to any archived effect estimate.

@@ -10,9 +10,12 @@ This is a programmed software model, not a theory of biological sleep. “Dreami
 
 [Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md) · [Aetherium GPU observatory](docs/aetherium-observatory.md) · [Paired held-out study](docs/scientific-method.md)
 
-**v0.4.0 candidate:** [release notes](docs/releases/v0.4.0.md) and
-[native acceptance checklist](docs/releases/native-acceptance.md). Preview
-artifacts do not replace the published v0.3.0 release.
+**Latest stable: [v0.4.0 | Lucid Ascension](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.4.0).**
+[Windows x64 EXE](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.4.0/ONEIRIC-v0.4.0-windows-x64.exe) · [Windows x64 portable ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.4.0/ONEIRIC-v0.4.0-windows-x64.zip) · [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.4.0/ONEIRIC-v0.4.0-linux-x64.tar.gz) · [SHA-256 checksums](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.4.0/SHA256SUMS)
+
+[Release notes](docs/releases/v0.4.0.md) · [Release manifest](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.4.0/release-manifest.json) · [Native acceptance checklist](docs/releases/native-acceptance.md)
+
+**Post-release research (build from `main`):** [Evidence Ledger](docs/scientific-method.md) adds `audit-study` for archive validation and optional replay. [Yoked Chorus](docs/yoked-chorus.md) compares shared and partitioned dream habitats with direct memory transfer under matched decision budgets. [Chorus Observatory](docs/yoked-chorus.md#offline-observatory) adds `audit-chorus` and a standalone plot of the paired results. These additions are not in the tagged v0.4.0 binaries.
 
 ## Run the observatory
 
@@ -120,7 +123,7 @@ Food-linked flecks are deterministic renderer samples: their count depends on ac
 | MYTHOS | Transparent cue/action recurrence counts under an explicit threshold. |
 | AWAKENING | Native WGPU-backed 2D/perspective views, selection, camera controls, live telemetry, checkpointing, and factorial comparison. |
 
-The current design includes a trace-storage-off control, but it does not include held-out evaluation worlds, yoked transfer, compute-matched neutral replay, per-seed distribution summaries, or formal statistical inference. These remain research extensions, not completed findings.
+The legacy 32-arm factorial command has a trace-storage-off control but does not itself implement held-out evaluation, yoked transfer, or compute-matched neutral replay. The separate [paired held-out study](docs/scientific-method.md) compares nested and flat dreaming with matched work, neutral and frozen controls, and seed-level uncertainty. The post-release [Yoked Chorus study](docs/yoked-chorus.md) evaluates shared, partitioned, and direct-transfer conditions. Neither exploratory study established a benefit for its corresponding intervention; see the protocols for the tested conditions and limits.
 
 ## Architecture
 
@@ -161,7 +164,7 @@ The benchmark uses fixed seeds and prints state fingerprints separately from mea
 
 Checkpoint loading requires a matching model version. No automatic migration from earlier model versions is provided.
 
-GitHub Actions verifies Linux and Windows builds. Release tags package x64 executables and publish SHA-256 sidecars. The latest [v0.3.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.3.0) was published by successful [native release run 49108349673](https://github.com/ShamelesAbyss/oneiric/actions/runs/49108349673):
+GitHub Actions verifies Linux and Windows builds. Release tags package x64 executables and publish SHA-256 sidecars. The historical [v0.3.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.3.0) was published by successful [native release run 49108349673](https://github.com/ShamelesAbyss/oneiric/actions/runs/49108349673):
 
 - [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-linux-x64.tar.gz) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-linux-x64.tar.gz.sha256) · `6960673016ff9db6f5ccfa2440efd62f587fea744aa453122eeaa8f3af45e716`
 - [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-windows-x64.zip) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.3.0/oneiric-windows-x64.zip.sha256) · `e16dec147e63271eab9b19e19d8613d3ceb73d82f451b370d9a8782559fd4e1f`

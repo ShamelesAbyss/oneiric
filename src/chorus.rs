@@ -89,8 +89,17 @@ pub struct Archive {
     pub contrasts: Vec<Contrast>,
 }
 
-fn probe(mut agents: Vec<Organism>, config: &RunConfig, group_tick: u64) -> anyhow::Result<Probe> {
-    let mut world = World::new(config.world_width, config.world_height, config.seed)?;
+fn probe(agents: Vec<Organism>, config: &RunConfig, group_tick: u64) -> anyhow::Result<Probe> {
+    let world = World::new(config.world_width, config.world_height, config.seed)?;
+    Ok(probe_in_world(agents, config, group_tick, world))
+}
+
+fn probe_in_world(
+    mut agents: Vec<Organism>,
+    config: &RunConfig,
+    group_tick: u64,
+    mut world: World,
+) -> Probe {
     let cx = world.width / 2;
     let cy = world.height / 2;
     for (a, (x, y)) in agents
@@ -141,7 +150,7 @@ fn probe(mut agents: Vec<Organism>, config: &RunConfig, group_tick: u64) -> anyh
     }
     result.net_resource_utility =
         balances.iter().sum::<f64>() / (agents.len() * PROBE_TICKS) as f64;
-    Ok(result)
+    result
 }
 
 fn trace(
@@ -387,6 +396,46 @@ pub fn run(seed: u64, count: u8) -> anyhow::Result<Archive> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn waking_probe_detects_a_known_rewarding_policy_change() {
+        let config = RunConfig {
+            seed: 44_041,
+            world_width: 12,
+            world_height: 12,
+            population: 4,
+            ..Default::default()
+        };
+        let reference = Simulation::new(config.clone(), FACTORIAL_ARMS[1]).unwrap();
+        let mut world = reference.world;
+        world.food.fill(0.0);
+        world.hazard.fill(0.0);
+        let east = world.index(world.width / 2 + 1, world.height / 2);
+        world.food[east] = 0.125; // Enough for exactly one 0.12 harvest.
+        let mut frozen = reference.population[0].clone();
+        frozen.genome.exploration = 0.05;
+        frozen.q_values[0] = 1.0; // Safe default: stay.
+        let mut changed = frozen.clone();
+        changed.q_values[2] = 1.0; // Bounded east bias; all else identical.
+        let control = probe_in_world(vec![frozen.clone()], &config, 24, world.clone());
+        let twin = probe_in_world(vec![frozen], &config, 24, world.clone());
+        let positive = probe_in_world(vec![changed], &config, 24, world);
+        assert_eq!(control, twin);
+        assert_eq!(control.actions, vec![vec![0]; PROBE_TICKS]);
+        assert_eq!(control.food_collected, 0);
+        assert_eq!(control.net_resource_utility, 0.0);
+        assert_eq!(positive.actions[0], vec![2]);
+        assert_eq!(positive.food_collected, 1);
+        assert_eq!(positive.simultaneous_contests, 0);
+        let moves = positive
+            .actions
+            .iter()
+            .filter(|actions| actions[0] != 0)
+            .count();
+        let expected = (1.0 - 0.045 * moves as f64) / PROBE_TICKS as f64;
+        assert!((positive.net_resource_utility - expected).abs() < 1e-12);
+        assert!(positive.net_resource_utility > control.net_resource_utility);
+    }
 
     #[test]
     fn real_yoked_rosters_match_work_and_replay() {
