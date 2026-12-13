@@ -739,6 +739,17 @@ fn decide(
     best
 }
 
+/// Evaluate the real waking policy without mutating the organism or arena.
+pub(crate) fn probe_action(
+    org: &Organism,
+    world: &World,
+    config: &RunConfig,
+    tick: u64,
+) -> (u8, u16, u16) {
+    let d = decide(org, world, config, crate::model::FACTORIAL_ARMS[1], tick);
+    (d.action, d.x, d.y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -66,6 +66,15 @@ enum Command {
         #[arg(long, default_value = "oneiric_study.json")]
         output: PathBuf,
     },
+    /// Compare shared dream habitats with partitioned rooms and direct exchange.
+    Chorus {
+        #[arg(long, default_value_t = 44_041)]
+        seed: u64,
+        #[arg(long, default_value_t = 12)]
+        blocks: u8,
+        #[arg(long, default_value = "oneiric_chorus.json")]
+        output: PathBuf,
+    },
     /// Audit a paired study archive without changing it.
     AuditStudy {
         #[arg(long)]
@@ -198,6 +207,27 @@ fn main() -> anyhow::Result<()> {
                 );
             }
             println!("Saved deterministic study: {}", output.display());
+            Ok(())
+        }
+        Some(Command::Chorus {
+            seed,
+            blocks,
+            output,
+        }) => {
+            let archive = oneiric::chorus::run(seed, blocks)?;
+            persistence::save_chorus(&output, &archive).context("save matched-group archive")?;
+            for contrast in &archive.contrasts {
+                let [lo, hi] = contrast.bootstrap_95;
+                println!(
+                    "{}: mean {:+.6}, exploratory 95% [{:+.6}, {:+.6}]",
+                    contrast.name, contrast.mean, lo, hi
+                );
+            }
+            println!(
+                "Saved {} seed blocks to {}",
+                archive.blocks.len(),
+                output.display()
+            );
             Ok(())
         }
         Some(Command::AuditStudy { input, replay }) => {

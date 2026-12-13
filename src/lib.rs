@@ -2,6 +2,7 @@
 //! The simulation is a computational model; its programmed offline replay is not evidence of consciousness.
 
 mod aetherium;
+pub mod chorus;
 pub mod collective;
 pub mod counterfactual;
 pub mod dream;
