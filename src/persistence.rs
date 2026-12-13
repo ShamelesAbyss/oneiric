@@ -1,10 +1,22 @@
 use crate::{MODEL_VERSION, experiment::ExperimentArchive, sim::Simulation};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-#[derive(Serialize, Deserialize)]
+const CHECKPOINT_BYTES: u64 = 128 * 1024 * 1024;
+const ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const CHECKPOINT_SCHEMA: u32 = 1;
+
+#[derive(Serialize)]
+struct BorrowedCheckpoint<'a> {
+    schema_version: u32,
+    model_version: &'a str,
+    rng_version: &'a str,
+    simulation: &'a Simulation,
+}
+
+#[derive(Deserialize)]
 struct CheckpointEnvelope {
     schema_version: u32,
     model_version: String,
@@ -12,35 +24,81 @@ struct CheckpointEnvelope {
     simulation: Simulation,
 }
 
-pub fn save_checkpoint(path: impl AsRef<Path>, simulation: &Simulation) -> anyhow::Result<()> {
-    simulation.validate()?;
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+struct BoundedWriter<W> {
+    inner: W,
+    remaining: u64,
+}
+
+impl<W: Write> Write for BoundedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.len() as u64 > self.remaining {
+            return Err(io::Error::other(
+                "serialized output exceeds its byte budget",
+            ));
+        }
+        let count = self.inner.write(buf)?;
+        self.remaining -= count as u64;
+        Ok(count)
     }
-    let temp = path.with_extension("tmp");
-    let file = File::create(&temp)?;
-    let mut writer = BufWriter::new(file);
-    serde_json::to_writer_pretty(
-        &mut writer,
-        &CheckpointEnvelope {
-            schema_version: 1,
-            model_version: MODEL_VERSION.to_owned(),
-            rng_version: crate::RNG_VERSION.to_owned(),
-            simulation: simulation.clone(),
-        },
-    )?;
-    writer.flush()?;
-    writer.get_ref().sync_all()?;
-    fs::rename(temp, path)?;
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn atomic_json<T: Serialize>(path: &Path, payload: &T, limit: u64) -> anyhow::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    // An exclusive temporary file on the same filesystem cannot clobber a sibling save.
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    {
+        let mut writer = BoundedWriter {
+            inner: BufWriter::new(temp.as_file_mut()),
+            remaining: limit,
+        };
+        serde_json::to_writer_pretty(&mut writer, payload)?;
+        writer.flush()?;
+    }
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
+    // Keep the directory entry durable on Unix as well as the file contents.
+    #[cfg(unix)]
+    File::open(parent)?.sync_all()?;
     Ok(())
 }
 
+pub fn save_checkpoint(path: impl AsRef<Path>, simulation: &Simulation) -> anyhow::Result<()> {
+    simulation.validate()?;
+    atomic_json(
+        path.as_ref(),
+        &BorrowedCheckpoint {
+            schema_version: CHECKPOINT_SCHEMA,
+            model_version: MODEL_VERSION,
+            rng_version: crate::RNG_VERSION,
+            simulation,
+        },
+        CHECKPOINT_BYTES,
+    )
+}
+
 pub fn load_checkpoint(path: impl AsRef<Path>) -> anyhow::Result<Simulation> {
-    let reader = BufReader::new(File::open(path)?);
-    let envelope: CheckpointEnvelope = serde_json::from_reader(reader)?;
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
     anyhow::ensure!(
-        envelope.schema_version == 1,
+        metadata.is_file() && metadata.len() <= CHECKPOINT_BYTES,
+        "checkpoint must be a regular file at most 128 MiB"
+    );
+    let mut reader = BufReader::new(file.take(CHECKPOINT_BYTES + 1));
+    let envelope: CheckpointEnvelope = serde_json::from_reader(&mut reader)?;
+    anyhow::ensure!(
+        reader.get_ref().limit() > 0,
+        "checkpoint grew beyond its byte budget"
+    );
+    anyhow::ensure!(
+        envelope.schema_version == CHECKPOINT_SCHEMA,
         "unsupported checkpoint schema version {}",
         envelope.schema_version
     );
@@ -60,18 +118,7 @@ pub fn load_checkpoint(path: impl AsRef<Path>) -> anyhow::Result<Simulation> {
 }
 
 pub fn save_archive(path: impl AsRef<Path>, archive: &ExperimentArchive) -> anyhow::Result<()> {
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let temp = path.with_extension("tmp");
-    let file = File::create(&temp)?;
-    let mut writer = BufWriter::new(file);
-    serde_json::to_writer_pretty(&mut writer, archive)?;
-    writer.flush()?;
-    writer.get_ref().sync_all()?;
-    fs::rename(temp, path)?;
-    Ok(())
+    atomic_json(path.as_ref(), archive, ARCHIVE_BYTES)
 }
 
 #[cfg(test)]
@@ -79,6 +126,38 @@ mod tests {
     use super::*;
     use crate::model::{FACTORIAL_ARMS, RunConfig};
     use tempfile::tempdir;
+
+    #[test]
+    fn failed_bounded_write_does_not_replace_existing_checkpoint_or_sibling() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("checkpoint.json");
+        let sibling = dir.path().join("checkpoint.tmp");
+        fs::write(&path, "old evidence").unwrap();
+        fs::write(&sibling, "unrelated temporary file").unwrap();
+        assert!(atomic_json(&path, &"cannot fit", 4).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "old evidence");
+        assert_eq!(
+            fs::read_to_string(sibling).unwrap(),
+            "unrelated temporary file"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn oversized_checkpoint_is_rejected_before_deserialization() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("oversized.json");
+        File::create(&path)
+            .unwrap()
+            .set_len(CHECKPOINT_BYTES + 1)
+            .unwrap();
+        assert!(
+            load_checkpoint(path)
+                .unwrap_err()
+                .to_string()
+                .contains("128 MiB")
+        );
+    }
 
     #[test]
     fn checkpoint_round_trip_preserves_full_simulation() {

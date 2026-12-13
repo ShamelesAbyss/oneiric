@@ -84,3 +84,36 @@ The complete semantic comparison above is stronger for this fixture.
 
 The original orbital graphic and banner remain the source artwork. No image
 is presented here as a runtime capture.
+
+### Resource envelope (Equilibrium preview)
+
+The model identifier for this checkpoint is `oneiric-model-equilibrium-2`;
+factorial archives use schema 4. The public v0.3.0 builds remain available to
+open their own checkpoints. No checkpoint written under different rules is
+silently migrated.
+
+A world starts with at most 512 founders (four times that many living
+organisms), dimensions at most 512 × 512, and a cumulative maximum of 10 million
+ticks. Factorial jobs additionally check their **whole** campaign before
+allocating. The deterministic proxy accounts for all 32 arms and all replicates,
+including the memory scans, pairwise exchanges, replay and shared scenes enabled
+in each arm. The limits are 8 billion weighted work units and a conservative
+512 MiB retained-state estimate. These are admission controls, not a prediction
+of wall-clock time or process RSS. Use smaller batches or fewer ticks for a
+rejected configuration. Pretty-printed archives have a separate enforced
+512 MiB disk limit; checkpoints are capped at 128 MiB on both read and write.
+
+Population charts use ticks, not sample indices. When the population history
+grows past roughly 2,048 observations, a power-of-two sample period retains the
+founding point, the exact first extinction observation (if any), and the most
+recent tick. Peaks between retained points are not interpolated as facts. The
+genealogy keeps living records and recent dead ones, retiring old dead records in
+batches above 16,384 entries. The archive reports the omitted count; a displayed
+organism may have a parent whose record has aged out. Solo replay keeps up to
+100,000 recent nodes and shared replay up to 20,000 recent sessions without
+moving the whole log when older entries drop off.
+
+A bounded write uses an exclusive temporary file in the destination directory,
+flushes and synchronizes it, then replaces the requested output path. On Unix,
+the parent directory is synchronized as well. A failed serialization or size
+check does not overwrite a previous checkpoint.

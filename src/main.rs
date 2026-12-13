@@ -123,6 +123,10 @@ fn main() -> anyhow::Result<()> {
             output,
         }) => {
             let mut sim = persistence::load_checkpoint(&input).context("load checkpoint")?;
+            anyhow::ensure!(
+                ticks <= oneiric::model::MAX_TICKS - sim.tick,
+                "resume would exceed the maximum cumulative tick count"
+            );
             for _ in 0..ticks {
                 sim.step();
             }

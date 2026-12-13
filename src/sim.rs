@@ -9,6 +9,7 @@ use crate::world::World;
 use anyhow::ensure;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Simulation {
@@ -19,9 +20,9 @@ pub struct Simulation {
     pub population: Vec<Organism>,
     pub stats: SimStats,
     pub telemetry: Vec<TelemetryPoint>,
-    pub dream_history: Vec<DreamNode>,
+    pub dream_history: VecDeque<DreamNode>,
     #[serde(default)]
-    pub shared_dream_history: Vec<crate::model::SharedDreamSession>,
+    pub shared_dream_history: VecDeque<crate::model::SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub next_id: u64,
     pub initial_population: usize,
@@ -35,6 +36,14 @@ struct Decision {
 }
 
 const BASAL_ENERGY: f32 = 0.10;
+pub(crate) const TRACE_LIMIT: usize = 100_000;
+pub(crate) const SHARED_LIMIT: usize = 20_000;
+pub(crate) const LINEAGE_LIMIT: usize = 16_384;
+pub(crate) const TELEMETRY_LIMIT: usize = 2_051;
+
+fn sampling_stride(tick: u64) -> u64 {
+    tick.div_ceil(2_048).max(1).next_power_of_two()
+}
 
 impl Simulation {
     pub fn new(config: RunConfig, treatment: Treatment) -> anyhow::Result<Self> {
@@ -82,8 +91,8 @@ impl Simulation {
             population,
             stats: SimStats::default(),
             telemetry: Vec::new(),
-            dream_history: Vec::new(),
-            shared_dream_history: Vec::new(),
+            dream_history: Default::default(),
+            shared_dream_history: VecDeque::new(),
             genealogy,
             next_id: 0,
         };
@@ -93,6 +102,9 @@ impl Simulation {
     }
 
     pub fn step(&mut self) {
+        if self.tick >= crate::model::MAX_TICKS {
+            return;
+        }
         if self.population.is_empty() {
             self.tick = self.tick.saturating_add(1);
             self.world.regrow(self.tick);
@@ -188,8 +200,8 @@ impl Simulation {
             .map(|o| o.id)
             .collect();
         for id in &dead_ids {
-            if let Some(record) = self.genealogy.iter_mut().find(|r| r.id == *id) {
-                record.death_tick = Some(now + 1);
+            if let Ok(index) = self.genealogy.binary_search_by_key(id, |r| r.id) {
+                self.genealogy[index].death_tick = Some(now + 1);
             }
         }
         self.population.retain(|o| o.energy > 0.0 && o.age < 2_000);
@@ -210,11 +222,10 @@ impl Simulation {
                     self.treatment,
                     &mut self.stats,
                 );
-                self.dream_history.extend(report.trace);
-            }
-            if self.dream_history.len() > 100_000 {
-                let excess = self.dream_history.len() - 100_000;
+                let excess =
+                    (self.dream_history.len() + report.trace.len()).saturating_sub(TRACE_LIMIT);
                 self.dream_history.drain(0..excess);
+                self.dream_history.extend(report.trace);
             }
             let shared_sessions = crate::shared_dream::compose(
                 &mut self.population,
@@ -231,11 +242,10 @@ impl Simulation {
                 .iter()
                 .map(|session| session.fragments.len() as u64)
                 .sum::<u64>();
+            let excess = (self.shared_dream_history.len() + shared_sessions.len())
+                .saturating_sub(SHARED_LIMIT);
+            self.shared_dream_history.drain(0..excess);
             self.shared_dream_history.extend(shared_sessions);
-            if self.shared_dream_history.len() > 20_000 {
-                let excess = self.shared_dream_history.len() - 20_000;
-                self.shared_dream_history.drain(0..excess);
-            }
         }
         if self.treatment.active().waking_exchange
             && self
@@ -369,9 +379,39 @@ impl Simulation {
             self.stats.births += 1;
         }
         self.population.extend(children);
+        self.trim_genealogy();
+    }
+
+    fn trim_genealogy(&mut self) {
+        if self.genealogy.len() > LINEAGE_LIMIT {
+            // Batch retirement to amortize compaction and retain all living organisms.
+            // Older dead parents can be absent from the retained view.
+            let mut retire = self.genealogy.len() - LINEAGE_LIMIT * 3 / 4;
+            self.genealogy.retain(|record| {
+                if retire > 0 && record.death_tick.is_some() {
+                    retire -= 1;
+                    return false;
+                }
+                true
+            });
+        }
+    }
+
+    pub fn omitted_lineage_records(&self) -> u64 {
+        self.next_id.saturating_sub(self.genealogy.len() as u64)
     }
 
     fn record_telemetry(&mut self) {
+        let stride = sampling_stride(self.tick);
+        let extinction = self.stats.extinction_tick;
+        if let Some(previous) = self.tick.checked_sub(1) {
+            if stride != sampling_stride(previous) {
+                self.telemetry
+                    .retain(|p| p.tick.is_multiple_of(stride) || Some(p.tick) == extinction);
+            } else if !previous.is_multiple_of(stride) && Some(previous) != extinction {
+                self.telemetry.pop();
+            }
+        }
         let mean_energy = if self.population.is_empty() {
             0.0
         } else {
@@ -399,6 +439,26 @@ impl Simulation {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        self.config.validate()?;
+        ensure!(
+            self.tick <= crate::model::MAX_TICKS,
+            "checkpoint tick exceeds the safety limit"
+        );
+        ensure!(
+            self.initial_population == self.config.population
+                && self.next_id
+                    == (self.initial_population as u64).saturating_add(self.stats.births)
+                && self.next_id
+                    <= (self.initial_population as u64)
+                        + (self.initial_population as u64) * 4 * (self.tick / 30),
+            "invalid founder or birth counters"
+        );
+        ensure!(
+            self.world.width == self.config.world_width
+                && self.world.height == self.config.world_height
+                && self.world.seed == self.config.seed,
+            "world does not match configuration"
+        );
         ensure!(
             self.world.food.len() == self.world.width as usize * self.world.height as usize,
             "world food layer size mismatch"
@@ -415,7 +475,49 @@ impl Simulation {
                     .max(self.initial_population),
             "population exceeds configured cap"
         );
+        ensure!(
+            self.world.food.iter().all(|v| (0.0..=1.0).contains(v))
+                && self.world.hazard.iter().all(|v| (0.0..=0.2).contains(v)),
+            "invalid world layer value"
+        );
+        ensure!(
+            self.genealogy.len() <= LINEAGE_LIMIT
+                && self.genealogy.windows(2).all(|w| w[0].id < w[1].id)
+                && self.genealogy.iter().all(|r| r.id < self.next_id
+                    && r.birth_tick <= self.tick
+                    && r.parent_id.is_none_or(|p| p < r.id)
+                    && r.death_tick
+                        .is_none_or(|d| (r.birth_tick..=self.tick).contains(&d))),
+            "invalid lineage history"
+        );
+        ensure!(
+            self.telemetry.len() <= TELEMETRY_LIMIT
+                && self.telemetry.first().is_some_and(|p| p.tick == 0)
+                && self.telemetry.last().is_some_and(|p| p.tick == self.tick)
+                && self.telemetry.windows(2).all(|w| w[0].tick < w[1].tick),
+            "invalid telemetry history"
+        );
+        if let Some(at) = self.stats.extinction_tick {
+            ensure!(
+                self.population.is_empty()
+                    && self
+                        .telemetry
+                        .iter()
+                        .any(|p| p.tick == at && p.population == 0),
+                "extinction must retain its exact terminal observation"
+            );
+        }
+        let mut living_ids = BTreeSet::new();
         for o in &self.population {
+            let lineage = self.genealogy.binary_search_by_key(&o.id, |r| r.id).ok();
+            ensure!(
+                living_ids.insert(o.id)
+                    && lineage.is_some_and(|i| {
+                        let record = &self.genealogy[i];
+                        record.death_tick.is_none() && record.parent_id == o.parent_id
+                    }),
+                "duplicate organism ID or missing living lineage"
+            );
             ensure!(
                 o.x < self.world.width && o.y < self.world.height,
                 "organism outside world bounds"
@@ -425,8 +527,22 @@ impl Simulation {
                 "organism memory exceeds configured capacity"
             );
             ensure!(
-                o.q_values.iter().all(|v| v.is_finite()),
-                "non-finite learning state"
+                (0.0..=16.0).contains(&o.energy)
+                    && [
+                        o.genome.exploration,
+                        o.genome.risk_sensitivity,
+                        o.genome.sociality,
+                        o.genome.learning_rate
+                    ]
+                    .iter()
+                    .all(|v| (0.0..=1.0).contains(v))
+                    && o.q_values.iter().all(|v| (-4.0..=4.0).contains(v))
+                    && (o.last_action as usize) < ACTION_COUNT
+                    && o.memories.iter().all(|m| (m.action as usize) < ACTION_COUNT
+                        && m.valence.is_finite()
+                        && m.salience.is_finite()
+                        && m.created_tick <= self.tick),
+                "invalid organism energy, genome, action or learning state"
             );
             ensure!(
                 self.treatment.trace_storage || o.memories.is_empty(),
@@ -434,12 +550,13 @@ impl Simulation {
             );
         }
         ensure!(
-            self.shared_dream_history.len() <= 20_000,
-            "shared dream history exceeds configured safety cap"
+            self.dream_history.len() <= TRACE_LIMIT
+                && self.shared_dream_history.len() <= SHARED_LIMIT,
+            "dream history exceeds configured safety cap"
         );
         for session in &self.shared_dream_history {
             ensure!(
-                session.fragments.len() <= self.config.dream_node_budget,
+                session.fragments.len() <= self.config.dream_node_budget.min(8),
                 "shared dream exceeds configured fragment budget"
             );
             ensure!(
@@ -542,6 +659,78 @@ mod tests {
             [1, 1, 0, 0]
         );
         assert_eq!(sim.telemetry.last().unwrap().tick, 3);
+    }
+
+    #[test]
+    fn telemetry_downsampling_preserves_founder_extinction_and_current_tick() {
+        let cfg = RunConfig {
+            population: 1,
+            world_width: 4,
+            world_height: 4,
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg, FACTORIAL_ARMS[0]).unwrap();
+        sim.population[0].energy = 0.01;
+        sim.world.food.fill(0.0);
+        sim.world.hazard.fill(0.0);
+        for _ in 0..9_007 {
+            sim.step();
+        }
+        assert_eq!(sim.stats.extinction_tick, Some(1));
+        assert_eq!(sim.telemetry[0].tick, 0);
+        assert_eq!(sim.telemetry[1].tick, 1);
+        assert_eq!(sim.telemetry.last().unwrap().tick, 9_007);
+        assert!(sim.telemetry.len() <= TELEMETRY_LIMIT);
+        assert!(
+            sim.telemetry[2..sim.telemetry.len() - 1]
+                .iter()
+                .all(|p| p.tick.is_multiple_of(8))
+        );
+        sim.validate().unwrap();
+    }
+
+    #[test]
+    fn genealogy_retirement_preserves_live_ids_and_counts_omitted_records() {
+        let mut sim = Simulation::new(
+            RunConfig {
+                population: 2,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[0],
+        )
+        .unwrap();
+        sim.genealogy
+            .extend((2..=LINEAGE_LIMIT as u64).map(|id| LineageRecord {
+                id,
+                parent_id: Some(0),
+                birth_tick: 1,
+                death_tick: Some(2),
+            }));
+        sim.next_id = sim.genealogy.len() as u64;
+        sim.trim_genealogy();
+        assert_eq!(sim.genealogy.len(), LINEAGE_LIMIT * 3 / 4);
+        assert_eq!(sim.genealogy[0].id, 0);
+        assert_eq!(sim.genealogy[1].id, 1);
+        assert_eq!(
+            sim.omitted_lineage_records(),
+            (LINEAGE_LIMIT / 4 + 1) as u64
+        );
+        assert!(sim.genealogy.windows(2).all(|w| w[0].id < w[1].id));
+    }
+
+    #[test]
+    fn malformed_initial_population_dimensions_and_duplicate_ids_are_rejected() {
+        let config = RunConfig {
+            population: usize::MAX,
+            ..Default::default()
+        };
+        assert!(Simulation::new(config, FACTORIAL_ARMS[0]).is_err());
+        let mut sim = Simulation::new(RunConfig::default(), FACTORIAL_ARMS[0]).unwrap();
+        sim.world.width = 0;
+        assert!(sim.validate().is_err());
+        sim.world.width = sim.config.world_width;
+        sim.population[1].id = sim.population[0].id;
+        assert!(sim.validate().is_err());
     }
 
     #[test]

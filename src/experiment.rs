@@ -13,6 +13,7 @@ pub struct Outcome {
     pub threat_events_per_initial_agent: f32,
     pub genome_trait_bins: usize,
     pub extinction_tick: Option<u64>,
+    pub omitted_lineage_records: u64,
     pub mean_memory_count_survivors: f32,
     pub dream_sessions: u64,
     pub dream_nodes: u64,
@@ -58,12 +59,61 @@ pub struct ExperimentArchive {
     pub scientific_note: String,
 }
 
-pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<ExperimentArchive> {
+const MAX_WORK: u128 = 8_000_000_000;
+const MAX_RETAINED_ESTIMATE: u128 = 512 * 1024 * 1024;
+
+/// Conservative admission model for this engine revision, not a time/RSS benchmark.
+/// Only count mechanisms enabled in the specific arm. u128 keeps products exact.
+fn admit_factorial(config: &RunConfig, replicates: u32) -> anyhow::Result<()> {
     config.validate()?;
+    anyhow::ensure!(replicates > 0, "at least one replicate is required");
+    let pop = (config.population * 4) as u128;
+    let cells = config.world_width as u128 * config.world_height as u128;
+    let memory = config.memory_capacity as u128;
+    let ticks = config.ticks as u128;
+    let dream_intervals = ticks / config.dream_interval.max(1) as u128;
+    let exchange_intervals = ticks / config.exchange_interval.max(1) as u128;
+    let solo_per_agent = memory
+        .min(config.recursion_depth as u128 + 1)
+        .min(config.dream_node_budget as u128);
+    let mut work = 0;
+    let mut retained = 0;
+    for arm in FACTORIAL_ARMS {
+        let a = arm.active();
+        work += ticks * (cells + pop * (5 + memory * (1 + u128::from(a.trace_recall) * 5)));
+        if a.waking_exchange {
+            work += exchange_intervals * pop * pop;
+        }
+        // Logical byte estimate includes duplicated top-level telemetry and allocation slack.
+        retained += cells * 8
+            + pop * (256 + 128 * memory * u128::from(a.trace_storage))
+            + (1 + ticks).min(crate::sim::TELEMETRY_LIMIT as u128) * 256
+            + (config.population as u128 + pop * (ticks / 30))
+                .min(crate::sim::LINEAGE_LIMIT as u128)
+                * 96;
+        if a.solo_replay {
+            work += dream_intervals * pop * solo_per_agent * (1 + memory * 2);
+            retained +=
+                (dream_intervals * pop * solo_per_agent).min(crate::sim::TRACE_LIMIT as u128) * 128;
+        }
+        if a.shared_scene {
+            work += dream_intervals * (cells + pop * 512);
+            retained += (dream_intervals * (pop / 2)).min(crate::sim::SHARED_LIMIT as u128) * 1_024;
+        }
+    }
     anyhow::ensure!(
-        replicates > 0 && replicates <= 10_000,
-        "replicates must be between 1 and 10000"
+        work * replicates as u128 <= MAX_WORK,
+        "factorial work budget exceeded; reduce ticks, replicates, population or habitat size"
     );
+    anyhow::ensure!(
+        retained * replicates as u128 <= MAX_RETAINED_ESTIMATE,
+        "factorial retained-state budget exceeded; reduce ticks, replicates or population"
+    );
+    Ok(())
+}
+
+pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<ExperimentArchive> {
+    admit_factorial(&config, replicates)?;
     let base_seed = config.seed;
     let mut all = Vec::with_capacity(replicates as usize);
     for replicate in 0..replicates {
@@ -94,7 +144,7 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
         });
     }
     config.seed = base_seed;
-    Ok(ExperimentArchive { schema_version: 3, model_version: crate::MODEL_VERSION.to_owned(),
+    Ok(ExperimentArchive { schema_version: 4, model_version: crate::MODEL_VERSION.to_owned(),
         rng_version: crate::RNG_VERSION.to_owned(), config, replicates: all,
         scientific_note: "Outcomes describe this programmed simulation only. No empirical or consciousness claim is implied.".to_owned() })
 }
@@ -153,6 +203,7 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         threat_events_per_initial_agent: sim.stats.threat_events as f32 / n,
         genome_trait_bins: diversity.len(),
         extinction_tick: sim.stats.extinction_tick,
+        omitted_lineage_records: sim.omitted_lineage_records(),
         mean_memory_count_survivors: mean_memories,
         dream_sessions: sim.stats.dream_sessions,
         dream_nodes: sim.stats.dream_nodes,
@@ -171,6 +222,33 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
 mod tests {
     use super::*;
     use crate::model::FACTORIAL_ARMS;
+
+    #[test]
+    fn factorial_limits_apply_to_the_whole_campaign_before_startup() {
+        let default = RunConfig::default();
+        admit_factorial(&default, 1).unwrap();
+        assert!(admit_factorial(&default, u32::MAX).is_err());
+        let trivial = RunConfig {
+            ticks: 0,
+            ..default.clone()
+        };
+        assert!(
+            admit_factorial(&trivial, u32::MAX)
+                .unwrap_err()
+                .to_string()
+                .contains("retained-state budget")
+        );
+        let expensive = RunConfig {
+            ticks: 10_000_000,
+            ..default
+        };
+        assert!(
+            admit_factorial(&expensive, 1)
+                .unwrap_err()
+                .to_string()
+                .contains("work budget")
+        );
+    }
 
     #[test]
     fn nominal_arms_have_fourteen_distinct_activation_profiles() {
@@ -289,7 +367,7 @@ mod tests {
         };
         let a = run_factorial(cfg.clone(), 1).unwrap();
         let b = run_factorial(cfg, 1).unwrap();
-        assert_eq!(a.schema_version, 3);
+        assert_eq!(a.schema_version, 4);
         assert_eq!(a.replicates[0].arms.len(), 32);
         for (aa, bb) in a.replicates[0].arms.iter().zip(&b.replicates[0].arms) {
             assert_eq!(aa.code, bb.code);

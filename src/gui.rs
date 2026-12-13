@@ -831,8 +831,9 @@ impl OneiricApp {
             rect.left_top() + Vec2::new(18.0, 18.0),
             egui::Align2::LEFT_TOP,
             format!(
-                "AWAKENING · {} lineage records · {} living · node edge = recorded parent",
+                "AWAKENING · {} retained · {} omitted · {} living · edges = retained parents",
                 self.sim.genealogy.len(),
+                self.sim.omitted_lineage_records(),
                 self.sim.population.len()
             ),
             FontId::monospace(12.0),
@@ -947,13 +948,14 @@ impl OneiricApp {
         let bottom = rect.bottom() - 22.0;
         let left = rect.left() + 42.0;
         let right = rect.right() - 16.0;
+        let tick_start = data[0].tick;
+        let tick_span = (data[data.len() - 1].tick - tick_start).max(1) as f32;
         let maxp = data.iter().map(|x| x.population).max().unwrap_or(1).max(1) as f32;
         let pop: Vec<Pos2> = data
             .iter()
-            .enumerate()
-            .map(|(i, v)| {
+            .map(|v| {
                 Pos2::new(
-                    left + (right - left) * i as f32 / (data.len() - 1).max(1) as f32,
+                    left + (right - left) * (v.tick - tick_start) as f32 / tick_span,
                     bottom - (bottom - top) * v.population as f32 / maxp,
                 )
             })
@@ -969,10 +971,9 @@ impl OneiricApp {
             .max(1.0);
         let energy: Vec<Pos2> = data
             .iter()
-            .enumerate()
-            .map(|(i, v)| {
+            .map(|v| {
                 Pos2::new(
-                    left + (right - left) * i as f32 / (data.len() - 1).max(1) as f32,
+                    left + (right - left) * (v.tick - tick_start) as f32 / tick_span,
                     bottom - (bottom - top) * v.mean_energy / maxe,
                 )
             })

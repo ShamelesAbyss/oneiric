@@ -301,9 +301,15 @@ impl Default for RunConfig {
     }
 }
 
+pub const MAX_INITIAL_POPULATION: usize = 512;
+pub const MAX_TICKS: u64 = 10_000_000;
+
 impl RunConfig {
     pub fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.population > 0, "population must be nonzero");
+        anyhow::ensure!(
+            (1..=MAX_INITIAL_POPULATION).contains(&self.population),
+            "starting population must be between 1 and {MAX_INITIAL_POPULATION}"
+        );
         anyhow::ensure!(
             self.world_width >= 4 && self.world_height >= 4,
             "world dimensions must be at least 4x4"
@@ -313,7 +319,7 @@ impl RunConfig {
             "world dimensions are limited to 512x512"
         );
         anyhow::ensure!(
-            self.ticks <= 10_000_000,
+            self.ticks <= MAX_TICKS,
             "tick count exceeds the safety limit"
         );
         anyhow::ensure!(
@@ -329,8 +335,8 @@ impl RunConfig {
             "dream node budget must be between 1 and 16384"
         );
         anyhow::ensure!(
-            self.render_instance_budget > 0,
-            "render budget must be nonzero"
+            (1..=262_144).contains(&self.render_instance_budget),
+            "render budget must be between 1 and 262144"
         );
         Ok(())
     }

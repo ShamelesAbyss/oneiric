@@ -13,5 +13,5 @@ pub mod shared_dream;
 pub mod sim;
 pub mod world;
 
-pub const MODEL_VERSION: &str = "oneiric-model-equilibrium-1";
+pub const MODEL_VERSION: &str = "oneiric-model-equilibrium-2";
 pub const RNG_VERSION: &str = "oneiric-splitmix64-v1";
