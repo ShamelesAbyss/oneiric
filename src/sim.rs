@@ -5,11 +5,11 @@ use crate::model::{
 };
 use crate::rng::{DetRng, keyed_seed};
 use crate::world::World;
-use crate::{counterfactual, dream};
+use crate::{collective, counterfactual, dream};
 use anyhow::ensure;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Simulation {
@@ -25,6 +25,7 @@ pub struct Simulation {
     pub shared_dream_history: VecDeque<crate::model::SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub executable_dream_history: VecDeque<counterfactual::Scene>,
+    pub collective_history: VecDeque<collective::Scene>,
     pub next_id: u64,
     pub initial_population: usize,
 }
@@ -97,6 +98,7 @@ impl Simulation {
             shared_dream_history: VecDeque::new(),
             genealogy,
             executable_dream_history: VecDeque::new(),
+            collective_history: VecDeque::new(),
             next_id: 0,
         };
         sim.next_id = sim.population.len() as u64;
@@ -253,12 +255,49 @@ impl Simulation {
                     counterfactual::retain_recent(&mut self.executable_dream_history, scene);
                 }
             }
+            let legacy = self.config.shared_mode == collective::SharedMode::Replay;
+            let roster_treatment = Treatment {
+                learning: legacy && self.treatment.learning,
+                ..self.treatment
+            };
             let shared_sessions = crate::shared_dream::compose(
                 &mut self.population,
                 self.tick,
                 &self.config,
-                self.treatment,
+                roster_treatment,
             );
+            if !legacy && !shared_sessions.is_empty() {
+                let index: BTreeMap<_, _> = self
+                    .population
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| (o.id, i))
+                    .collect();
+                for roster in &shared_sessions {
+                    if let Some(scene) = collective::execute(
+                        &mut self.population,
+                        &index,
+                        &self.world,
+                        roster,
+                        &self.config,
+                        self.treatment.active().shared_scene_updates,
+                    ) {
+                        self.stats.collective_scenes += 1;
+                        self.stats.collective_steps +=
+                            (scene.participants.len() * counterfactual::HORIZON) as u64;
+                        self.stats.collective_contested_cells += u64::from(scene.contested_cells);
+                        self.stats.collective_trace_transfers +=
+                            scene.direct_transfers.len() as u64;
+                        self.stats.collective_consolidations += scene
+                            .participants
+                            .iter()
+                            .filter(|p| p.applied_delta > 0.0)
+                            .count()
+                            as u64;
+                        collective::record(&mut self.collective_history, scene);
+                    }
+                }
+            }
             self.stats.shared_dream_sessions += shared_sessions.len() as u64;
             self.stats.shared_dream_participants += shared_sessions
                 .iter()
@@ -594,6 +633,14 @@ impl Simulation {
                     .iter()
                     .all(|scene| scene.valid(&self.config, self.tick)),
             "invalid executable dream history"
+        );
+        ensure!(
+            self.collective_history.len() <= collective::HISTORY_LIMIT
+                && self
+                    .collective_history
+                    .iter()
+                    .all(|scene| scene.valid(&self.config, self.tick)),
+            "invalid collective dream history"
         );
         for session in &self.shared_dream_history {
             ensure!(

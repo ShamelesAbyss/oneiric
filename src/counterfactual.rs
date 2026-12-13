@@ -88,7 +88,7 @@ fn bounded_offset(origin: u16, target: u16, span: u16) -> Option<i32> {
     (delta.abs() <= SIDE as i32 / 2).then_some(delta)
 }
 
-fn scene_tiles(
+pub(crate) fn scene_tiles(
     anchors: &[Provenance],
     cfg: &RunConfig,
     seed: u64,
@@ -154,7 +154,7 @@ fn scene_tiles(
     tiles
 }
 
-fn destination(position: usize, action: u8) -> usize {
+pub(crate) fn destination(position: usize, action: u8) -> usize {
     let x = position % SIDE;
     let y = position / SIDE;
     match action {

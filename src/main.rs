@@ -36,6 +36,8 @@ enum Command {
         replicates: u32,
         #[arg(long, value_enum, default_value = "replay")]
         dream_mode: oneiric::counterfactual::DreamMode,
+        #[arg(long, value_enum, default_value = "replay")]
+        shared_mode: oneiric::collective::SharedMode,
         #[arg(long, default_value = "oneiric_experiment.json")]
         output: PathBuf,
         #[arg(long, default_value = "oneiric_population.svg")]
@@ -74,6 +76,7 @@ fn main() -> anyhow::Result<()> {
             height,
             replicates,
             dream_mode,
+            shared_mode,
             output,
             svg,
         }) => {
@@ -84,6 +87,7 @@ fn main() -> anyhow::Result<()> {
                 world_width: width,
                 world_height: height,
                 dream_mode,
+                shared_mode,
                 ..Default::default()
             };
             let archive = experiment::run_factorial(config, replicates)?;
@@ -95,7 +99,7 @@ fn main() -> anyhow::Result<()> {
             for arm in &first.arms {
                 let o = &arm.outcome;
                 println!(
-                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} replay-nodes={} dream-scenes={} consolidations={} exchange={} shared-scenes={} genome-bins={} work={} runtime={}us",
+                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} replay-nodes={} dream-scenes={} consolidations={} exchange={} shared-groups={} interactive-rooms={} contested={} direct-dream-transfers={} genome-bins={} work={} runtime={}us",
                     arm.code,
                     o.population_final,
                     o.survival_fraction,
@@ -106,6 +110,9 @@ fn main() -> anyhow::Result<()> {
                     o.scene_consolidations,
                     o.transferred_memories,
                     o.shared_dream_sessions,
+                    o.collective_scenes,
+                    o.collective_contested_cells,
+                    o.collective_trace_transfers,
                     o.genome_trait_bins,
                     o.deterministic_work_units,
                     o.runtime_micros

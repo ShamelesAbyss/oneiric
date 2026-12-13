@@ -302,6 +302,7 @@ pub struct RunConfig {
     pub dream_node_budget: usize,
     pub render_instance_budget: usize,
     pub dream_mode: crate::counterfactual::DreamMode,
+    pub shared_mode: crate::collective::SharedMode,
 }
 
 impl Default for RunConfig {
@@ -319,6 +320,7 @@ impl Default for RunConfig {
             dream_node_budget: 48,
             render_instance_budget: 8_192,
             dream_mode: Default::default(),
+            shared_mode: Default::default(),
         }
     }
 }
@@ -383,6 +385,11 @@ pub struct SimStats {
     pub shared_dream_sessions: u64,
     pub shared_dream_participants: u64,
     pub shared_dream_fragments: u64,
+    pub collective_scenes: u64,
+    pub collective_steps: u64,
+    pub collective_contested_cells: u64,
+    pub collective_trace_transfers: u64,
+    pub collective_consolidations: u64,
     pub symbol_counts: BTreeMap<u16, u64>,
 }
 

@@ -1,4 +1,5 @@
 use crate::{
+    collective::{self, SharedMode},
     counterfactual::{DreamMode, Scene},
     model::{
         DreamNode, LineageRecord, Organism, RunConfig, SharedDreamSession, SimStats,
@@ -25,6 +26,7 @@ pub(crate) struct Snapshot {
     pub telemetry: Vec<TelemetryPoint>,
     pub dream_history: Vec<DreamNode>,
     pub executable_scene: Option<Scene>,
+    pub collective_scene: Option<collective::Scene>,
     pub shared_dream_history: Vec<SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub omitted_lineage_records: u64,
@@ -96,6 +98,13 @@ impl Snapshot {
                     .cloned()
             }),
             shared_dream_history,
+            collective_scene: focus.and_then(|id| {
+                sim.collective_history
+                    .iter()
+                    .rev()
+                    .find(|s| s.participants.iter().any(|p| p.id == id))
+                    .cloned()
+            }),
             genealogy: sim.genealogy.clone(),
             omitted_lineage_records: sim.omitted_lineage_records(),
             focus,
@@ -114,6 +123,7 @@ pub(crate) enum Command {
         seed: u64,
         treatment: Treatment,
         dream_mode: DreamMode,
+        shared_mode: SharedMode,
     },
     Save(PathBuf),
     Load(PathBuf),
@@ -154,10 +164,12 @@ impl Worker {
                             seed,
                             treatment,
                             dream_mode,
+                            shared_mode,
                         } => {
                             let mut config = sim.config.clone();
                             config.seed = seed;
                             config.dream_mode = dream_mode;
+                            config.shared_mode = shared_mode;
                             Some(match Simulation::new(config, treatment) {
                                 Ok(replacement) => {
                                     sim = replacement;
@@ -291,6 +303,7 @@ mod tests {
                 seed: 777,
                 treatment: FACTORIAL_ARMS[0],
                 dream_mode: DreamMode::Neutral,
+                shared_mode: SharedMode::SharedHabitat,
             },
             None
         ));
@@ -299,6 +312,7 @@ mod tests {
         assert_eq!(reset.snapshot.config.seed, 777);
         assert_eq!(reset.snapshot.tick, 0);
         assert_eq!(reset.snapshot.config.dream_mode, DreamMode::Neutral);
+        assert_eq!(reset.snapshot.config.shared_mode, SharedMode::SharedHabitat);
         assert!(worker.submit(Command::Load(path), None));
         let loaded = await_reply(&mut worker);
         assert!(loaded.replaced_world);

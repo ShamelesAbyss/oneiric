@@ -1,3 +1,4 @@
+use crate::collective::{self, SharedMode};
 use crate::counterfactual::{self, Distortion, DreamMode, Scene};
 use crate::experiment::{self, ExperimentArchive};
 use crate::gui_worker::{Command as WorldCommand, Snapshot, Worker};
@@ -55,6 +56,7 @@ struct OneiricApp {
     pitch: f32,
     zoom: f32,
     instance_budget: usize,
+    collective_cursor: usize,
     render_ms: f32,
     fps: f32,
     recent_frame_ms: Vec<f32>,
@@ -92,6 +94,7 @@ impl OneiricApp {
             pitch: 0.64,
             zoom: 1.0,
             instance_budget: 8192,
+            collective_cursor: counterfactual::HORIZON,
             render_ms: 0.0,
             fps: 0.0,
             recent_frame_ms: Vec::new(),
@@ -110,11 +113,12 @@ impl OneiricApp {
         self.worker_available && self.worker.submit(command, self.selected_id)
     }
 
-    fn restart(&mut self, treatment: Treatment, dream_mode: DreamMode) {
+    fn restart(&mut self, treatment: Treatment, dream_mode: DreamMode, shared_mode: SharedMode) {
         if self.submit(WorldCommand::Reset {
             seed: self.next_seed,
             treatment,
             dream_mode,
+            shared_mode,
         }) {
             self.running = false;
             self.accumulator = 0.0;
@@ -217,7 +221,7 @@ impl OneiricApp {
                     self.accumulator = 0.0;
                 }
                 if ui.add_enabled(ready && can_advance, egui::Button::new("STEP")).clicked() { self.submit(WorldCommand::Advance(1)); }
-                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode); }
+                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode, self.sim.config.shared_mode); }
             });
             ui.add_space(6.0);
             ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
@@ -235,7 +239,7 @@ impl OneiricApp {
                 });
             });
             if FACTORIAL_ARMS[arm_idx].code() != self.sim.treatment.code() {
-                self.restart(FACTORIAL_ARMS[arm_idx], self.sim.config.dream_mode);
+                self.restart(FACTORIAL_ARMS[arm_idx], self.sim.config.dream_mode, self.sim.config.shared_mode);
             }
             ui.horizontal_wrapped(|ui| {
                 flag(ui, "DREAMS", self.sim.treatment.dreams);
@@ -254,7 +258,23 @@ impl OneiricApp {
                 }).response.on_hover_text("Changing the solo dreaming engine starts a new cohort at the selected reset seed. Save first to keep this cohort.");
             });
             if dream_mode != self.sim.config.dream_mode {
-                self.restart(self.sim.treatment, dream_mode);
+                self.restart(self.sim.treatment, dream_mode, self.sim.config.shared_mode);
+            }
+            ui.add_space(6.0);
+            let mut shared_mode = self.sim.config.shared_mode;
+            ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
+                egui::ComboBox::from_id_salt("shared_dream_mode").selected_text(shared_mode_name(shared_mode))
+                    .show_ui(ui, |ui| {
+                        for mode in [SharedMode::Replay, SharedMode::SharedHabitat, SharedMode::IsolatedRooms, SharedMode::PartitionedRooms, SharedMode::ExchangeControl] {
+                            ui.selectable_value(&mut shared_mode, mode, shared_mode_name(mode));
+                        }
+                    }).response.on_hover_text("Changing group mode starts a fresh cohort. Select a factorial arm with shared dreaming to run Phantasos.");
+            });
+            if shared_mode != self.sim.config.shared_mode {
+                self.restart(self.sim.treatment, self.sim.config.dream_mode, shared_mode);
+            }
+            if self.view == View::SharedDreams && self.sim.config.shared_mode != SharedMode::Replay {
+                ui.add(egui::Slider::new(&mut self.collective_cursor, 0..=counterfactual::HORIZON).text("scene step"));
             }
             ui.add_space(6.0);
             ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
@@ -303,6 +323,7 @@ impl OneiricApp {
             ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
             ui.label(format!("shared scenes {:>5}", self.sim.stats.shared_dream_sessions));
             ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
+            ui.label(format!("group habitats {:>4}", self.sim.stats.collective_scenes));
             ui.label(format!("UI update    {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
             ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
             ui.add_space(8.0);
@@ -773,7 +794,157 @@ impl OneiricApp {
         );
     }
 
+    fn draw_collective(&self, painter: &egui::Painter, rect: Rect, scene: &collective::Scene) {
+        let horizon = self.collective_cursor.min(counterfactual::HORIZON);
+        let title = Color32::from_rgb(221, 213, 246);
+        let side = counterfactual::SIDE;
+        let size = (rect.height() - 130.0).min(rect.width() - 34.0).max(50.0);
+        let unit = size / side as f32;
+        let origin = Pos2::new(rect.center().x - size / 2.0, rect.top() + 66.0);
+        let center = |i: usize| {
+            origin
+                + Vec2::new(
+                    ((i % side) as f32 + 0.5) * unit,
+                    ((i / side) as f32 + 0.5) * unit,
+                )
+        };
+        let mut spent = [0_u32; counterfactual::SIDE * counterfactual::SIDE];
+        let mut claims = [0_u8; counterfactual::SIDE * counterfactual::SIDE];
+        for participant in &scene.participants {
+            for movement in participant.moves.iter().take(horizon) {
+                spent[usize::from(movement.destination)] += u32::from(movement.harvest);
+            }
+            if horizon > 0 {
+                claims[usize::from(participant.moves[horizon - 1].destination)] += 1;
+            }
+        }
+        let total_spent: u32 = spent.iter().sum();
+        painter.text(
+            rect.left_top() + Vec2::new(16.0, 16.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "PHANTASOS · {} · tick {} · step {horizon}/{}",
+                shared_mode_name(scene.mode),
+                scene.tick,
+                counterfactual::HORIZON
+            ),
+            FontId::monospace(14.0),
+            title,
+        );
+        painter.text(
+            rect.left_top() + Vec2::new(16.0, 39.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "{} participants · {} food quanta remain · ◇ observation source",
+                scene.participants.len(),
+                scene.starting_food - total_spent
+            ),
+            FontId::monospace(11.5),
+            title,
+        );
+        for (i, tile) in scene.tiles.iter().enumerate() {
+            let scale = if scene.mode == SharedMode::IsolatedRooms {
+                scene.participants.len() as f32
+            } else {
+                1.0
+            };
+            let available = ((tile.food * 10_000.0).round() * scale - spent[i] as f32).max(0.0)
+                / (10_000.0 * scale);
+            let food = available.sqrt();
+            let hazard = tile.hazard.sqrt();
+            let r = Rect::from_center_size(center(i), Vec2::splat((unit - 2.0).max(1.0)));
+            painter.rect_filled(
+                r,
+                5.0,
+                Color32::from_rgb(
+                    (19.0 + 127.0 * hazard) as u8,
+                    (19.0 + 132.0 * food) as u8,
+                    (42.0 + food * 94.0 + hazard * 24.0) as u8,
+                ),
+            );
+            if claims[i] > 1 && scene.mode == SharedMode::SharedHabitat {
+                painter.rect_stroke(
+                    r.shrink(3.0),
+                    4.0,
+                    Stroke::new(1.5_f32, Color32::from_rgb(237, 201, 120)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if tile.food_source.is_some() || tile.hazard_source.is_some() {
+                painter.text(
+                    r.left_top() + Vec2::splat(4.0),
+                    egui::Align2::LEFT_TOP,
+                    "◇",
+                    FontId::monospace(10.0),
+                    title,
+                );
+            }
+        }
+        let colors = [
+            Color32::from_rgb(213, 162, 255),
+            Color32::from_rgb(110, 243, 212),
+            Color32::from_rgb(246, 194, 114),
+            Color32::from_rgb(122, 185, 255),
+        ];
+        for (index, participant) in scene.participants.iter().enumerate() {
+            let color = colors[index];
+            let offset = Vec2::splat((index as f32 - 1.5) * unit * 0.11);
+            let mut from = center(usize::from(participant.start)) + offset;
+            for movement in participant.moves.iter().take(horizon) {
+                let to = center(usize::from(movement.destination)) + offset;
+                painter.line_segment([from, to], Stroke::new(2.1_f32, color));
+                from = to;
+            }
+            painter.circle_filled(from, 5.0, color);
+            painter.text(
+                from + Vec2::new(7.0, -7.0),
+                egui::Align2::LEFT_BOTTOM,
+                participant.id.to_string(),
+                FontId::monospace(10.0),
+                color,
+            );
+        }
+        let label = if scene.mode == SharedMode::SharedHabitat {
+            "Golden outline: concurrent harvesters".to_owned()
+        } else {
+            "Overlay of independent rooms; organisms don’t see one another".to_owned()
+        };
+        painter.text(
+            Pos2::new(origin.x, origin.y + size + 8.0),
+            egui::Align2::LEFT_TOP,
+            label,
+            FontId::monospace(10.0),
+            title,
+        );
+        painter.text(
+            Pos2::new(origin.x, origin.y + size + 25.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "Full scene: {} contested cells · {} direct exchanges",
+                scene.contested_cells,
+                scene.direct_transfers.len()
+            ),
+            FontId::monospace(10.0),
+            title,
+        );
+    }
+
     fn draw_shared_dreams(&self, painter: &egui::Painter, rect: Rect) {
+        if self.sim.config.shared_mode != SharedMode::Replay {
+            if let Some(scene) = &self.sim.collective_scene
+                && scene
+                    .participants
+                    .iter()
+                    .any(|p| Some(p.id) == self.selected_id)
+            {
+                self.draw_collective(painter, rect, scene);
+            } else {
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER,
+                    "Select an organism in WAKING WORLD and run a shared-dream arm until its group forms a scene.",
+                    FontId::proportional(14.0), Color32::from_rgb(180, 169, 212));
+            }
+            return;
+        }
         let Some(organism_id) = self.selected_id else {
             painter.text(
                 rect.center(),
@@ -1248,6 +1419,16 @@ impl eframe::App for OneiricApp {
         }
         self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
         ctx.request_repaint_after(Duration::from_millis(16));
+    }
+}
+
+fn shared_mode_name(mode: SharedMode) -> &'static str {
+    match mode {
+        SharedMode::Replay => "Group: historical trace replay",
+        SharedMode::SharedHabitat => "Group: shared habitat",
+        SharedMode::IsolatedRooms => "Group: full-size isolated rooms",
+        SharedMode::PartitionedRooms => "Group: partitioned supply",
+        SharedMode::ExchangeControl => "Group: direct exchange control",
     }
 }
 

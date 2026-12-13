@@ -1,6 +1,7 @@
 //! ONEIRIC's deterministic artificial-life research engine.
 //! The simulation is a computational model; its programmed offline replay is not evidence of consciousness.
 
+pub mod collective;
 pub mod counterfactual;
 pub mod dream;
 pub mod experiment;
@@ -15,5 +16,5 @@ pub mod shared_dream;
 pub mod sim;
 pub mod world;
 
-pub const MODEL_VERSION: &str = "oneiric-model-morpheus-1";
+pub const MODEL_VERSION: &str = "oneiric-model-phantasos-1";
 pub const RNG_VERSION: &str = "oneiric-splitmix64-v1";

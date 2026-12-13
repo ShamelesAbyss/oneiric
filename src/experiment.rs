@@ -32,6 +32,11 @@ pub struct Outcome {
     pub shared_dream_participants: u64,
     #[serde(default)]
     pub shared_dream_fragments: u64,
+    pub collective_scenes: u64,
+    pub collective_steps: u64,
+    pub collective_contested_cells: u64,
+    pub collective_trace_transfers: u64,
+    pub collective_consolidations: u64,
     pub recurring_symbol_types: usize,
     /// Deterministic operation proxy; wall-clock timings are separately marked as noisy.
     pub deterministic_work_units: u64,
@@ -111,6 +116,12 @@ fn admit_factorial(config: &RunConfig, replicates: u32) -> anyhow::Result<()> {
         if a.shared_scene {
             work += dream_intervals * (cells + pop * 512);
             retained += (dream_intervals * (pop / 2)).min(crate::sim::SHARED_LIMIT as u128) * 1_024;
+            if config.shared_mode != crate::collective::SharedMode::Replay {
+                work += dream_intervals * pop * (1024 + memory * 16);
+                retained += (dream_intervals * (pop / 2))
+                    .min(crate::collective::HISTORY_LIMIT as u128)
+                    * crate::collective::RETAINED_BYTES;
+            }
         }
     }
     anyhow::ensure!(
@@ -156,7 +167,7 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
         });
     }
     config.seed = base_seed;
-    Ok(ExperimentArchive { schema_version: 6, model_version: crate::MODEL_VERSION.to_owned(),
+    Ok(ExperimentArchive { schema_version: 7, model_version: crate::MODEL_VERSION.to_owned(),
         rng_version: crate::RNG_VERSION.to_owned(), config, replicates: all,
         scientific_note: "Outcomes describe this programmed simulation only. No empirical or consciousness claim is implied.".to_owned() })
 }
@@ -243,6 +254,7 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         .saturating_mul(sim.initial_population as u64)
         .saturating_add(sim.stats.dream_nodes)
         .saturating_add(sim.stats.executable_steps)
+        .saturating_add(sim.stats.collective_steps)
         .saturating_add(sim.stats.exchange_copies)
         .saturating_add(sim.stats.shared_dream_fragments);
     let (survivor_waking_action_divergence, survivors_with_waking_actions) =
@@ -269,6 +281,11 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         shared_dream_sessions: sim.stats.shared_dream_sessions,
         shared_dream_participants: sim.stats.shared_dream_participants,
         shared_dream_fragments: sim.stats.shared_dream_fragments,
+        collective_scenes: sim.stats.collective_scenes,
+        collective_steps: sim.stats.collective_steps,
+        collective_contested_cells: sim.stats.collective_contested_cells,
+        collective_trace_transfers: sim.stats.collective_trace_transfers,
+        collective_consolidations: sim.stats.collective_consolidations,
         recurring_symbol_types: recurring,
         deterministic_work_units: work,
         runtime_micros,
@@ -468,7 +485,7 @@ mod tests {
         };
         let a = run_factorial(cfg.clone(), 1).unwrap();
         let b = run_factorial(cfg, 1).unwrap();
-        assert_eq!(a.schema_version, 6);
+        assert_eq!(a.schema_version, 7);
         assert_eq!(a.replicates[0].arms.len(), 32);
         for (aa, bb) in a.replicates[0].arms.iter().zip(&b.replicates[0].arms) {
             assert_eq!(aa.code, bb.code);
