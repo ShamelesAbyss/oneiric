@@ -20,6 +20,8 @@ pub struct Simulation {
     pub stats: SimStats,
     pub telemetry: Vec<TelemetryPoint>,
     pub dream_history: Vec<DreamNode>,
+    #[serde(default)]
+    pub shared_dream_history: Vec<crate::model::SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub next_id: u64,
     pub initial_population: usize,
@@ -79,6 +81,7 @@ impl Simulation {
             stats: SimStats::default(),
             telemetry: Vec::new(),
             dream_history: Vec::new(),
+            shared_dream_history: Vec::new(),
             genealogy,
             next_id: 0,
         };
@@ -196,6 +199,26 @@ impl Simulation {
             if self.dream_history.len() > 100_000 {
                 let excess = self.dream_history.len() - 100_000;
                 self.dream_history.drain(0..excess);
+            }
+            let shared_sessions = crate::shared_dream::compose(
+                &mut self.population,
+                self.tick,
+                &self.config,
+                self.treatment,
+            );
+            self.stats.shared_dream_sessions += shared_sessions.len() as u64;
+            self.stats.shared_dream_participants += shared_sessions
+                .iter()
+                .map(|session| session.participant_ids.len() as u64)
+                .sum::<u64>();
+            self.stats.shared_dream_fragments += shared_sessions
+                .iter()
+                .map(|session| session.fragments.len() as u64)
+                .sum::<u64>();
+            self.shared_dream_history.extend(shared_sessions);
+            if self.shared_dream_history.len() > 20_000 {
+                let excess = self.shared_dream_history.len() - 20_000;
+                self.shared_dream_history.drain(0..excess);
             }
         }
         if self.treatment.exchange
@@ -342,6 +365,8 @@ impl Simulation {
             threat_events: self.stats.threat_events,
             dream_nodes: self.stats.dream_nodes,
             exchange_copies: self.stats.exchange_copies,
+            shared_dream_sessions: self.stats.shared_dream_sessions,
+            shared_dream_participants: self.stats.shared_dream_participants,
         });
     }
 
@@ -382,6 +407,20 @@ impl Simulation {
             ensure!(
                 o.q_values.iter().all(|v| v.is_finite()),
                 "non-finite learning state"
+            );
+        }
+        ensure!(
+            self.shared_dream_history.len() <= 20_000,
+            "shared dream history exceeds configured safety cap"
+        );
+        for session in &self.shared_dream_history {
+            ensure!(
+                session.fragments.len() <= self.config.dream_node_budget,
+                "shared dream exceeds configured fragment budget"
+            );
+            ensure!(
+                (2..=4).contains(&session.participant_ids.len()),
+                "shared dream must record between two and four participants"
             );
         }
         Ok(())
@@ -458,8 +497,8 @@ mod tests {
             population: 24,
             ..Default::default()
         };
-        let mut a = Simulation::new(cfg.clone(), FACTORIAL_ARMS[7]).unwrap();
-        let mut b = Simulation::new(cfg, FACTORIAL_ARMS[7]).unwrap();
+        let mut a = Simulation::new(cfg.clone(), FACTORIAL_ARMS[15]).unwrap();
+        let mut b = Simulation::new(cfg, FACTORIAL_ARMS[15]).unwrap();
         for _ in 0..80 {
             a.step();
             b.step();
@@ -498,8 +537,8 @@ mod tests {
             .num_threads(4)
             .build()
             .unwrap();
-        let mut a = Simulation::new(cfg.clone(), FACTORIAL_ARMS[7]).unwrap();
-        let mut b = Simulation::new(cfg, FACTORIAL_ARMS[7]).unwrap();
+        let mut a = Simulation::new(cfg.clone(), FACTORIAL_ARMS[15]).unwrap();
+        let mut b = Simulation::new(cfg, FACTORIAL_ARMS[15]).unwrap();
         one_worker.install(|| {
             for _ in 0..120 {
                 a.step();
@@ -534,5 +573,48 @@ mod tests {
         assert_eq!(sim.stats.exchange_copies, 0);
         assert!(sim.population.iter().all(|o| o.q_values == [0.0; 5]));
         assert!(sim.population.iter().any(|o| !o.memories.is_empty()));
+    }
+
+    #[test]
+    fn shared_dreams_are_distinct_from_waking_memory_exchange() {
+        let mut sim = Simulation::new(
+            RunConfig {
+                population: 16,
+                dream_interval: 1,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[12],
+        )
+        .unwrap();
+        for organism in &mut sim.population {
+            organism.genome.sociality = 0.8;
+        }
+        sim.population[0].x = 3;
+        sim.population[0].y = 3;
+        sim.population[1].x = 4;
+        sim.population[1].y = 3;
+
+        sim.step();
+
+        assert!(sim.stats.shared_dream_sessions > 0);
+        assert!(!sim.shared_dream_history.is_empty());
+        assert!(sim.stats.shared_dream_participants >= 2);
+        assert_eq!(sim.stats.exchange_copies, 0);
+        assert_eq!(
+            sim.stats.shared_dream_sessions as usize,
+            sim.shared_dream_history.len()
+        );
+        sim.validate().unwrap();
+        let checkpoint = serde_json::to_vec(&sim).unwrap();
+        let restored: Simulation = serde_json::from_slice(&checkpoint).unwrap();
+        assert_eq!(
+            restored.shared_dream_history.len(),
+            sim.shared_dream_history.len()
+        );
+        assert_eq!(
+            restored.shared_dream_history[0].id,
+            sim.shared_dream_history[0].id
+        );
+        restored.validate().unwrap();
     }
 }

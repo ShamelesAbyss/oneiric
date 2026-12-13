@@ -61,6 +61,38 @@ fn palette(i: usize) -> &'static str {
 
 /// Count only draw-eligible records; caps visual instance work without mutating simulation state.
 pub fn render_budget(sim: &Simulation, max_instances: usize) -> (usize, usize) {
-    let total = sim.population.len() + sim.world.food.len();
+    let total = sim.population.len()
+        + sim.world.food.len()
+        + sim
+            .world
+            .food
+            .iter()
+            .map(|&food| food_particle_count(food))
+            .sum::<usize>();
     (total.min(max_instances), total)
+}
+
+/// Number of deterministic visual flecks attributable to a tile's actual food quantity.
+/// These are renderer samples, not additional simulated organisms or resource units.
+pub fn food_particle_count(food: f32) -> usize {
+    if food <= 0.35 {
+        0
+    } else {
+        (((food.clamp(0.0, 1.0) - 0.35) * 5.0).ceil() as usize).min(3)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn food_flecks_are_zero_below_threshold_and_hard_capped() {
+        assert_eq!(food_particle_count(0.0), 0);
+        assert_eq!(food_particle_count(0.35), 0);
+        assert_eq!(food_particle_count(0.36), 1);
+        assert_eq!(food_particle_count(0.8), 3);
+        assert_eq!(food_particle_count(1.0), 3);
+        assert_eq!(food_particle_count(2.0), 3);
+    }
 }

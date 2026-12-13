@@ -17,6 +17,12 @@ pub struct Outcome {
     pub dream_nodes: u64,
     pub recursive_nodes: u64,
     pub transferred_memories: u64,
+    #[serde(default)]
+    pub shared_dream_sessions: u64,
+    #[serde(default)]
+    pub shared_dream_participants: u64,
+    #[serde(default)]
+    pub shared_dream_fragments: u64,
     pub recurring_symbol_types: usize,
     /// Deterministic operation proxy; wall-clock timings are separately marked as noisy.
     pub deterministic_work_units: u64,
@@ -134,7 +140,8 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         .tick
         .saturating_mul(sim.initial_population as u64)
         .saturating_add(sim.stats.dream_nodes)
-        .saturating_add(sim.stats.exchange_copies);
+        .saturating_add(sim.stats.exchange_copies)
+        .saturating_add(sim.stats.shared_dream_fragments);
     Outcome {
         population_final: sim.population.len(),
         survival_fraction: founder_survivors / n,
@@ -147,6 +154,9 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         dream_nodes: sim.stats.dream_nodes,
         recursive_nodes: sim.stats.recursive_nodes,
         transferred_memories: sim.stats.exchange_copies,
+        shared_dream_sessions: sim.stats.shared_dream_sessions,
+        shared_dream_participants: sim.stats.shared_dream_participants,
+        shared_dream_fragments: sim.stats.shared_dream_fragments,
         recurring_symbol_types: recurring,
         deterministic_work_units: work,
         runtime_micros,
@@ -159,12 +169,12 @@ mod tests {
     use crate::model::FACTORIAL_ARMS;
 
     #[test]
-    fn factorial_has_all_eight_unique_mechanism_combinations() {
+    fn factorial_has_all_sixteen_unique_mechanism_combinations() {
         let unique: BTreeSet<_> = FACTORIAL_ARMS
             .iter()
-            .map(|a| (a.dreams, a.exchange, a.learning))
+            .map(|a| (a.dreams, a.exchange, a.learning, a.shared_dreams))
             .collect();
-        assert_eq!(unique.len(), 8);
+        assert_eq!(unique.len(), 16);
     }
 
     #[test]

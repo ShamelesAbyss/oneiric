@@ -9,8 +9,9 @@ pub mod model;
 pub mod observatory;
 pub mod persistence;
 pub mod rng;
+pub mod shared_dream;
 pub mod sim;
 pub mod world;
 
-pub const MODEL_VERSION: &str = "oneiric-model-0.1.0";
+pub const MODEL_VERSION: &str = "oneiric-model-0.2.0";
 pub const RNG_VERSION: &str = "oneiric-splitmix64-v1";

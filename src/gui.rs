@@ -2,6 +2,7 @@ use crate::experiment::{self, ExperimentArchive};
 use crate::model::{FACTORIAL_ARMS, RunConfig, Treatment};
 use crate::observatory;
 use crate::persistence;
+use crate::rng::{DetRng, keyed_seed};
 use crate::sim::Simulation;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use std::sync::mpsc::{self, Receiver};
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 enum View {
     Waking,
     Dreams,
+    SharedDreams,
     Memory,
     Genealogy,
 }
@@ -143,7 +145,7 @@ impl OneiricApp {
         cfg.ticks = self.experiment_ticks;
         let (tx, rx) = mpsc::channel();
         self.experiment_rx = Some(rx);
-        self.experiment_status = format!("Running eight matched-seed arms · {} ticks", cfg.ticks);
+        self.experiment_status = format!("Running 16 matched-seed arms · {} ticks", cfg.ticks);
         std::thread::spawn(move || {
             let _ = tx.send(experiment::run_factorial(cfg, 1).map_err(|e| e.to_string()));
         });
@@ -197,11 +199,12 @@ impl OneiricApp {
                 flag(ui, "DREAMS", self.sim.treatment.dreams);
                 flag(ui, "EXCHANGE", self.sim.treatment.exchange);
                 flag(ui, "LEARNING", self.sim.treatment.learning);
+                flag(ui, "SHARED DREAMS", self.sim.treatment.shared_dreams);
             });
             ui.add_space(8.0);
             ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add(egui::Slider::new(&mut self.experiment_ticks, 100..=5_000).text("ticks / arm"));
-            if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 2×2×2 COMPARISON")).clicked() { self.launch_factorial(); }
+            if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 2×2×2×2 COMPARISON")).clicked() { self.launch_factorial(); }
             ui.label(egui::RichText::new(&self.experiment_status).size(10.5).color(Color32::from_rgb(164, 160, 187)));
             if let Some(exp) = &self.experiment
                 && let Some(rep) = exp.replicates.first()
@@ -235,6 +238,8 @@ impl OneiricApp {
             ui.label(format!("dream nodes  {:>6}", self.sim.stats.dream_nodes));
             ui.label(format!("recursive    {:>6}", self.sim.stats.recursive_nodes));
             ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
+            ui.label(format!("shared scenes {:>5}", self.sim.stats.shared_dream_sessions));
+            ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
             ui.label(format!("GPU frame     {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
             ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
             ui.add_space(8.0);
@@ -274,8 +279,9 @@ impl OneiricApp {
                     ui.separator();
                     ui.selectable_value(&mut self.view, View::Waking, "01  WAKING WORLD");
                     ui.selectable_value(&mut self.view, View::Dreams, "02  DREAM STRUCTURE");
-                    ui.selectable_value(&mut self.view, View::Memory, "03  MEMORY NETWORK");
-                    ui.selectable_value(&mut self.view, View::Genealogy, "04  LINEAGE");
+                    ui.selectable_value(&mut self.view, View::SharedDreams, "03  SHARED DREAMS");
+                    ui.selectable_value(&mut self.view, View::Memory, "04  MEMORY NETWORK");
+                    ui.selectable_value(&mut self.view, View::Genealogy, "05  LINEAGE");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.selectable_value(&mut self.dimension, Dimension::ThreeD, "3D ORBIT");
                         ui.selectable_value(&mut self.dimension, Dimension::TwoD, "2D FIELD");
@@ -329,6 +335,7 @@ impl OneiricApp {
                 match self.view {
                     View::Waking => self.draw_world(&painter, rect),
                     View::Dreams => self.draw_dreams(&painter, rect),
+                    View::SharedDreams => self.draw_shared_dreams(&painter, rect),
                     View::Memory => self.draw_memory(&painter, rect),
                     View::Genealogy => self.draw_genealogy(&painter, rect),
                 }
@@ -347,11 +354,17 @@ impl OneiricApp {
         let cell_w = rect.width() / world.width as f32;
         let cell_h = rect.height() / world.height as f32;
         let max = self.instance_budget.max(1);
-        let stride = ((world.food.len() as f32 / max as f32).sqrt().ceil() as usize).max(1);
+        let particle_budget = (max / 8).max(1);
+        let organism_reserve = (max / 4).max(1);
+        let tile_budget = max
+            .saturating_sub(particle_budget + organism_reserve)
+            .max(1);
+        let stride = ((world.food.len() as f32 / tile_budget as f32).sqrt().ceil() as usize).max(1);
         let mut tile_count = 0usize;
+        let mut particle_count = 0usize;
         for y in (0..world.height).step_by(stride) {
             for x in (0..world.width).step_by(stride) {
-                if tile_count >= max {
+                if tile_count >= tile_budget {
                     break;
                 }
                 let i = world.index(x, y);
@@ -373,10 +386,33 @@ impl OneiricApp {
                 if hazard > 0.68 {
                     painter.circle_filled(r.center(), 1.3, Color32::from_rgb(192, 63, 107));
                 }
+                let available_particles = particle_budget.saturating_sub(particle_count);
+                let flecks = observatory::food_particle_count(food).min(available_particles);
+                if flecks > 0 {
+                    let mut rng = DetRng::new(keyed_seed(
+                        self.sim.config.seed,
+                        0,
+                        i as u64,
+                        0x5041_5254_4943_4C45,
+                    ));
+                    for _ in 0..flecks {
+                        let point = Pos2::new(
+                            r.left() + 0.12 * r.width() + rng.unit_f32() * 0.76 * r.width(),
+                            r.top() + 0.12 * r.height() + rng.unit_f32() * 0.76 * r.height(),
+                        );
+                        let alpha = (72.0 + food * 150.0) as u8;
+                        painter.circle_filled(
+                            point,
+                            0.8 + food * 1.1,
+                            Color32::from_rgba_unmultiplied(104, 240, 196, alpha),
+                        );
+                        particle_count += 1;
+                    }
+                }
                 tile_count += 1;
             }
         }
-        let cap = self.instance_budget.saturating_sub(tile_count).max(32);
+        let organism_budget = max.saturating_sub(tile_count + particle_count);
         let points = projected_positions(
             &self.sim,
             rect,
@@ -385,8 +421,9 @@ impl OneiricApp {
             self.pitch,
             self.zoom,
         );
-        for &(idx, pos, depth) in &points {
-            if idx >= cap {
+        let mut organism_count = 0usize;
+        for &(idx, pos, depth) in points.iter().take(organism_budget) {
+            if organism_count >= organism_budget {
                 break;
             }
             let org = &self.sim.population[idx];
@@ -404,17 +441,20 @@ impl OneiricApp {
                 painter.circle_stroke(pos, size + 4.0, Stroke::new(1.5_f32, Color32::WHITE));
             }
             let _ = depth;
+            organism_count += 1;
         }
-        let (drawn, total) = observatory::render_budget(&self.sim, self.instance_budget);
+        let (_, total) = observatory::render_budget(&self.sim, self.instance_budget);
+        let drawn = tile_count + particle_count + organism_count;
         painter.text(
             rect.left_top() + Vec2::new(14.0, 12.0),
             egui::Align2::LEFT_TOP,
             format!(
-                "HYPNOS · {}  ×  {}    ·    {} agents / {} instances",
+                "HYPNOS · {}  ×  {}    ·    {} agents · {} / {} draw instances",
                 world.width,
                 world.height,
                 self.sim.population.len(),
-                drawn.min(total)
+                drawn,
+                total
             ),
             FontId::monospace(12.0),
             Color32::from_rgb(199, 188, 227),
@@ -559,6 +599,130 @@ impl OneiricApp {
             ),
             FontId::monospace(10.5),
             Color32::from_rgb(192, 181, 216),
+        );
+    }
+
+    fn draw_shared_dreams(&self, painter: &egui::Painter, rect: Rect) {
+        let Some(organism_id) = self.selected_id else {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Select an organism in WAKING WORLD to inspect shared sessions it actually joined.",
+                FontId::proportional(16.0),
+                Color32::from_rgb(154, 149, 174),
+            );
+            return;
+        };
+        let sessions: Vec<_> = self
+            .sim
+            .shared_dream_history
+            .iter()
+            .rev()
+            .filter(|session| session.participant_ids.contains(&organism_id))
+            .take(16)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        painter.text(
+            rect.left_top() + Vec2::new(18.0, 18.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "PHANTASOS · organism {organism_id} · {} recorded group scenes · {} total participants",
+                self.sim.stats.shared_dream_sessions,
+                self.sim.stats.shared_dream_participants
+            ),
+            FontId::monospace(12.0),
+            Color32::from_rgb(210, 196, 255),
+        );
+        if sessions.is_empty() {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "No shared scene recorded for this organism. Enable DREAMS and SHARED DREAMS, then reach a sleep interval with nearby social organisms holding memory traces.",
+                FontId::proportional(15.0),
+                Color32::from_rgb(152, 144, 170),
+            );
+            return;
+        }
+
+        let left = rect.left() + 110.0;
+        let right = rect.right() - 300.0;
+        let top = rect.top() + 58.0;
+        let bottom = rect.bottom() - 45.0;
+        let max_tick = self.sim.tick.max(1) as f32;
+        let row_height = ((bottom - top) / sessions.len() as f32).max(18.0);
+        painter.line_segment(
+            [Pos2::new(left, top), Pos2::new(left, bottom)],
+            Stroke::new(1.0_f32, Color32::from_rgb(55, 46, 78)),
+        );
+        for (row, session) in sessions.iter().enumerate() {
+            let y = top + row_height * (row as f32 + 0.5);
+            let x = left + (right - left) * (session.tick as f32 / max_tick).clamp(0.0, 1.0);
+            let center = Pos2::new(x, y);
+            painter.line_segment(
+                [Pos2::new(left, y), Pos2::new(right, y)],
+                Stroke::new(0.5_f32, Color32::from_rgb(32, 29, 44)),
+            );
+            painter.circle_filled(
+                center,
+                13.0,
+                Color32::from_rgba_unmultiplied(171, 111, 255, 30),
+            );
+            painter.circle_filled(center, 5.0, Color32::from_rgb(188, 139, 255));
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                session.participant_ids.len().to_string(),
+                FontId::monospace(8.0),
+                Color32::WHITE,
+            );
+
+            let visible_fragments = session.fragments.len().min(12);
+            for (index, fragment) in session.fragments.iter().take(visible_fragments).enumerate() {
+                let angle = index as f32 * std::f32::consts::TAU / visible_fragments.max(1) as f32;
+                let radius = 24.0 + (index % 3) as f32 * 4.0;
+                let point = center + Vec2::new(angle.cos() * radius, angle.sin() * radius);
+                let color = cue_color(fragment.cue);
+                painter.line_segment(
+                    [center, point],
+                    Stroke::new(
+                        0.8_f32,
+                        Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 82),
+                    ),
+                );
+                painter.circle_filled(
+                    point,
+                    5.0,
+                    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28),
+                );
+                painter.circle_filled(point, 2.5 + fragment.salience.clamp(0.0, 1.0) * 1.5, color);
+            }
+            let summary = format!(
+                "tick {} · members {} · fragments {}{}",
+                session.tick,
+                session.participant_ids.len(),
+                session.fragments.len(),
+                if session.learning_applied {
+                    " · policy updates applied"
+                } else {
+                    " · no policy update"
+                }
+            );
+            painter.text(
+                Pos2::new(rect.right() - 14.0, y),
+                egui::Align2::RIGHT_CENTER,
+                summary,
+                FontId::monospace(9.5),
+                Color32::from_rgb(181, 172, 203),
+            );
+        }
+        painter.text(
+            Pos2::new((left + right) * 0.5, rect.bottom() - 12.0),
+            egui::Align2::CENTER_BOTTOM,
+            "simulation tick →   ·   core numeral = members   ·   colored fragments retain source provenance",
+            FontId::monospace(9.5),
+            Color32::from_rgb(158, 151, 177),
         );
     }
 

@@ -2,36 +2,37 @@
 
 Updated: 2026-12-13
 
-## Project and repository
+## Repository and standing workflow
 
-- Worktree: `/home/ubuntu/oneiric`, branch `main`.
-- Public repository created for this task: <https://github.com/ShamelesAbyss/oneiric>.
-- Remote `origin` targets this repository. Its existing four branding commits are being preserved by an unrelated-history merge; the original identity guide and SVG banner/mark are retained under `docs/brand/`.
-- User requested frequent verified pushes and this handoff. At each stable point, update this document, verify the relevant build/tests, commit, and push `main`.
-- Never commit credentials. Keep changes within this repository.
+Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Remote `origin` targets this repository. Original branding commits and files under `docs/brand/` remain preserved. The stable remote checkpoint is commit `7aca5be`, tagged `v0.1.0`.
 
-## Implemented in the first checkpoint
+The user requests frequent verified pushes and a handoff at each stable point. Keep changes inside ONEIRIC and do not commit credentials. Observe at least five minutes between build/check operations and wait at least five minutes after the last local build/check before a CI-triggering push. Inspect hosted CI before reporting success.
 
-- Rust 2024 core with a named keyed SplitMix64 RNG, Rayon policy evaluation, stable sequential mutation, and serialized checkpoints.
-- Toroidal food/hazard world, energy updates, bounded reproduction, living/dead lineage records, cue-linked memories, salience decay, local memory transfer, bounded replay, and saved parent-linked dream nodes.
-- Eight matched-seed treatment combinations for dreams × memory exchange × policy learning, outcome summaries, population telemetry, benchmark state fingerprints, and SVG plot generation.
-- Native eframe desktop application explicitly configured for WGPU rendering. The interface provides 2D and perspective-orbit views, selection, controls, speed, frame profiling, draw-instance budget, memory and dream explorers, lineage, checkpoint save/load, and a background factorial run.
-- CLI `run`, `init`, and `resume`; README, architecture/math/protocol documentation, Mermaid+PNG architecture diagram, original SVG logo, MIT license, CI and tagged release workflows.
+## Published v0.1.0 release
 
-## Verification
+Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0>. Native release run `49091010371` passed for Linux x64 and Windows x64 and published both packages with SHA-256 sidecars. Both downloaded archives passed sidecar verification. The Linux package contains an x86-64 ELF executable; the Windows package contains an x86-64 PE executable.
 
-- Local ARM64 Linux Rust 1.97.1 environment. `cargo fmt --all -- --check` passed.
-- `cargo test --all-targets --locked` passed: 11 tests, including cross-thread-count serialized-state equivalence and checkpoint/resume equivalence. The fixed-seed benchmark ran four seeds; runtime values are diagnostics, not scientific outcomes.
-- `cargo clippy --all-targets --locked -- -D warnings` passed.
-- The app and UI compile, but the GUI has not been visually launched in a desktop session in this environment.
-- Implementation commit `592b077` and the four earlier branding commits are preserved on public `main` by merge commit `e7e73a7`. Hosted CI run [49088975214](https://github.com/ShamelesAbyss/oneiric/actions/runs/49088975214) completed successfully on Ubuntu 22.04 and Windows: formatting, all-target tests, Clippy with warnings denied, and release builds all passed. GitHub emitted a non-failing Node.js 20 deprecation warning for `actions/checkout@v4`.
+| Package | SHA-256 |
+| --- | --- |
+| Linux tarball | `61ab39da89430d8882e86b09b7b28b493d2eeaa67cc521f0e7df913b4dcb2c08` |
+| Windows ZIP | `e68cc84f35c6abce8ba9aa0f3fbcc276f9a825ae9328d49c0de8fb3fb69c1d4c` |
 
-## Next agent actions
+CI run `49089976337` passed on Ubuntu and Windows before release. Earlier run `49088975214` also passed. GitHub’s Node.js 20 deprecation warnings were non-failing.
 
-The current local handoff commit records the successful CI checkpoint; push it only after the five-minute interval following the hosted build. Inspect the resulting Actions run before proceeding. After that CI is green and the next five-minute interval has elapsed, tag `v0.1.0` to trigger the native release workflow. Verify both x64 package artifacts and their SHA-256 sidecars from the actual release run; the local machine is ARM64 Linux. If any build fails, record the failing job and wait five minutes before the next build or retry.
+## Current local shared-dream checkpoint
 
-After binary packaging is verified, implement an explicit shared dream environment linking group fragments (separate from local memory exchange), plus procedural visual flecks tied only to actual world state. Add tests, update docs/handoff, verify the build, and push another stable checkpoint. Future research controls include compute-matched neutral replay, no-memory and yoked-transfer arms, held-out hazards, multiple seeds with per-seed distributions, and richer event logs.
+The uncommitted source package/model version is `0.2.0`. It adds deterministic shared-scene composition with spatial groups, contributor and source provenance, bounded memory fragments, optional action-value updates, serialized session history, counters, and a 16-condition nominal factorial design. Shared scenes require ordinary dreaming. When dreaming is disabled, the corresponding shared-toggle arms are inert. The research documents explain this dependency and restrict shared-scene contrasts to dreaming-enabled arms.
+
+The observatory adds a shared-session view and deterministic food-linked flecks. Flecks derive from actual food state and count toward the draw budget. They are renderer samples, not simulated resources. README, model equations, experimental protocol, architecture notes and diagram, CLI descriptions, and tests have been updated. The README links directly to the verified v0.1.0 packages and checksum files.
+
+`cargo fmt --all` completed. After limiting the shared-session timeline to 16 entries, `cargo test --all-targets --locked` passed all 15 tests and `cargo clippy --all-targets --locked -- -D warnings` passed. The four-seed reproducibility benchmark emitted the same fingerprints as before that display-only adjustment. `cargo fmt --all -- --check` passed; final whitespace review is pending. Hosted CI, feature commit, and a v0.2.0 release remain pending. The desktop GUI has not been visually launched in a desktop session.
+
+## Next steps
+
+1. Finish the whitespace and scope review. Commit and push the checkpoint only after five minutes have elapsed since the last local build/check.
+2. Inspect the resulting GitHub Actions run on Ubuntu and Windows. Record the actual run URL and result here. If a build fails, document the failure and wait five minutes before retrying.
+3. Keep release `v0.1.0` intact. Consider `v0.2.0` only after the new checkpoint passes hosted CI and the required cooldown before release.
 
 ## Interpretation and implementation boundaries
 
-“Dream” is programmed offline replay of stored traces. Numeric valence is a proxy; there is no consciousness measure. Recurring codes have a transparent frequency threshold and carry no inferred meaning. The present perspective view is a CPU state-derived projection rasterized through eframe’s WGPU backend; it is not a GPU physics engine or a 3D mesh scene. Current results describe only the run configuration and seed, not biological sleep or minds.
+“Dream” is programmed offline replay of stored traces. Numeric valence is a reward proxy, not a felt emotion. Shared scenes are bounded memory-fragment composition and optional policy updates; they do not imply conscious sharing. Recurring codes use an explicit frequency threshold and carry no inferred meaning. The perspective view is a state-derived projection rasterized through eframe’s WGPU backend, not a full 3D mesh renderer or GPU physics engine. Findings describe only the configured simulation, seeds, and recorded metrics.

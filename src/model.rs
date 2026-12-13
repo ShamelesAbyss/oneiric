@@ -39,6 +39,29 @@ pub struct DreamNode {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SharedDreamFragment {
+    /// Group member whose stored trace entered this shared scene.
+    pub contributor_id: u64,
+    /// Original trace provenance; it may differ from the current contributor.
+    pub source_id: u64,
+    pub memory_id: u64,
+    pub cue: Cue,
+    pub action: u8,
+    pub valence: f32,
+    pub salience: f32,
+    pub symbol: u16,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SharedDreamSession {
+    pub id: u64,
+    pub tick: u64,
+    pub participant_ids: Vec<u64>,
+    pub fragments: Vec<SharedDreamFragment>,
+    pub learning_applied: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Memory {
     pub id: u64,
     pub cue: Cue,
@@ -89,64 +112,65 @@ pub struct Treatment {
     pub dreams: bool,
     pub exchange: bool,
     pub learning: bool,
+    #[serde(default)]
+    pub shared_dreams: bool,
 }
 
 impl Treatment {
     pub fn code(self) -> &'static str {
-        match (self.dreams, self.exchange, self.learning) {
-            (false, false, false) => "awake-isolated-no-learning",
-            (false, false, true) => "awake-isolated-learning",
-            (false, true, false) => "awake-exchange-no-learning",
-            (false, true, true) => "awake-exchange-learning",
-            (true, false, false) => "dream-isolated-no-learning",
-            (true, false, true) => "dream-isolated-learning",
-            (true, true, false) => "dream-exchange-no-learning",
-            (true, true, true) => "dream-exchange-learning",
+        match (
+            self.dreams,
+            self.exchange,
+            self.learning,
+            self.shared_dreams,
+        ) {
+            (false, false, false, false) => "awake-isolated-no-learning",
+            (false, false, true, false) => "awake-isolated-learning",
+            (false, true, false, false) => "awake-exchange-no-learning",
+            (false, true, true, false) => "awake-exchange-learning",
+            (true, false, false, false) => "dream-isolated-no-learning",
+            (true, false, true, false) => "dream-isolated-learning",
+            (true, true, false, false) => "dream-exchange-no-learning",
+            (true, true, true, false) => "dream-exchange-learning",
+            (false, false, false, true) => "awake-isolated-no-learning-shared-dream",
+            (false, false, true, true) => "awake-isolated-learning-shared-dream",
+            (false, true, false, true) => "awake-exchange-no-learning-shared-dream",
+            (false, true, true, true) => "awake-exchange-learning-shared-dream",
+            (true, false, false, true) => "dream-isolated-no-learning-shared-dream",
+            (true, false, true, true) => "dream-isolated-learning-shared-dream",
+            (true, true, false, true) => "dream-exchange-no-learning-shared-dream",
+            (true, true, true, true) => "dream-exchange-learning-shared-dream",
         }
     }
 }
 
-pub const FACTORIAL_ARMS: [Treatment; 8] = [
+const fn treatment(dreams: bool, exchange: bool, learning: bool, shared_dreams: bool) -> Treatment {
     Treatment {
-        dreams: false,
-        exchange: false,
-        learning: false,
-    },
-    Treatment {
-        dreams: false,
-        exchange: false,
-        learning: true,
-    },
-    Treatment {
-        dreams: false,
-        exchange: true,
-        learning: false,
-    },
-    Treatment {
-        dreams: false,
-        exchange: true,
-        learning: true,
-    },
-    Treatment {
-        dreams: true,
-        exchange: false,
-        learning: false,
-    },
-    Treatment {
-        dreams: true,
-        exchange: false,
-        learning: true,
-    },
-    Treatment {
-        dreams: true,
-        exchange: true,
-        learning: false,
-    },
-    Treatment {
-        dreams: true,
-        exchange: true,
-        learning: true,
-    },
+        dreams,
+        exchange,
+        learning,
+        shared_dreams,
+    }
+}
+
+/// Full 2×2×2×2 factorial; the first eight arms preserve the original non-shared ordering.
+pub const FACTORIAL_ARMS: [Treatment; 16] = [
+    treatment(false, false, false, false),
+    treatment(false, false, true, false),
+    treatment(false, true, false, false),
+    treatment(false, true, true, false),
+    treatment(true, false, false, false),
+    treatment(true, false, true, false),
+    treatment(true, true, false, false),
+    treatment(true, true, true, false),
+    treatment(false, false, false, true),
+    treatment(false, false, true, true),
+    treatment(false, true, false, true),
+    treatment(false, true, true, true),
+    treatment(true, false, false, true),
+    treatment(true, false, true, true),
+    treatment(true, true, false, true),
+    treatment(true, true, true, true),
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -218,6 +242,7 @@ impl RunConfig {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SimStats {
     pub births: u64,
     pub deaths: u64,
@@ -227,6 +252,9 @@ pub struct SimStats {
     pub dream_nodes: u64,
     pub recursive_nodes: u64,
     pub exchange_copies: u64,
+    pub shared_dream_sessions: u64,
+    pub shared_dream_participants: u64,
+    pub shared_dream_fragments: u64,
     pub symbol_counts: BTreeMap<u16, u64>,
 }
 
@@ -239,4 +267,8 @@ pub struct TelemetryPoint {
     pub threat_events: u64,
     pub dream_nodes: u64,
     pub exchange_copies: u64,
+    #[serde(default)]
+    pub shared_dream_sessions: u64,
+    #[serde(default)]
+    pub shared_dream_participants: u64,
 }

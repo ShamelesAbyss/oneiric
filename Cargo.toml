@@ -1,9 +1,9 @@
 [package]
 name = "oneiric"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.87"
-description = "A reproducible artificial-life laboratory for studying synthetic memory and bounded dream replay"
+description = "A reproducible artificial-life laboratory for studying synthetic memory and bounded shared-dream replay"
 license = "MIT"
 readme = "README.md"
 default-run = "oneiric"

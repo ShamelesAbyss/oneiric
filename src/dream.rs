@@ -149,6 +149,7 @@ mod tests {
                 dreams: true,
                 exchange: false,
                 learning: true,
+                shared_dreams: false,
             },
             &mut stats,
         );

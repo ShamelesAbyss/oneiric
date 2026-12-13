@@ -20,7 +20,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run a paired-seed 2×2×2 factorial experiment without opening a window.
+    /// Run a paired-seed 2×2×2×2 factorial experiment without opening a window.
     Run {
         #[arg(long, default_value_t = 44_041)]
         seed: u64,
@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
             for arm in &first.arms {
                 let o = &arm.outcome;
                 println!(
-                    "{:<31} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} diversity={} work={} runtime={}us",
+                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} shared-scenes={} diversity={} work={} runtime={}us",
                     arm.code,
                     o.population_final,
                     o.survival_fraction,
@@ -99,6 +99,7 @@ fn main() -> anyhow::Result<()> {
                     o.threat_events_per_initial_agent,
                     o.dream_nodes,
                     o.transferred_memories,
+                    o.shared_dream_sessions,
                     o.behavioral_diversity,
                     o.deterministic_work_units,
                     o.runtime_micros
@@ -127,13 +128,14 @@ fn main() -> anyhow::Result<()> {
             }
             persistence::save_checkpoint(&output, &sim).context("save resumed checkpoint")?;
             println!(
-                "tick={} population={} food={} dreams={} recursive_nodes={} exchanges={} saved={}",
+                "tick={} population={} food={} dreams={} recursive_nodes={} exchanges={} shared_scenes={} saved={}",
                 sim.tick,
                 sim.population.len(),
                 sim.stats.food_units,
                 sim.stats.dream_nodes,
                 sim.stats.recursive_nodes,
                 sim.stats.exchange_copies,
+                sim.stats.shared_dream_sessions,
                 output.display()
             );
             Ok(())
@@ -148,7 +150,7 @@ fn main() -> anyhow::Result<()> {
                 .iter()
                 .find(|a| a.code() == treatment)
                 .copied()
-                .context("treatment must be one of the eight factorial arm codes")?;
+                .context("treatment must be one of the sixteen factorial arm codes")?;
             let config = RunConfig {
                 seed,
                 population,

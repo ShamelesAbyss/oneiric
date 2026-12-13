@@ -1,22 +1,29 @@
+%%{init: {"theme":"dark","themeVariables":{"background":"#07080d","primaryColor":"#151322","primaryTextColor":"#f2edff","primaryBorderColor":"#8768ce","lineColor":"#b49aff","secondaryColor":"#11111c","tertiaryColor":"#0c0e16","clusterBkg":"#0c0d15","clusterBorder":"#574279","edgeLabelBackground":"#101019"}}}%%
 flowchart LR
-  subgraph Core[Deterministic Rust simulation core]
-    Model[Versioned model types]
-    RNG[Keyed SplitMix64]
-    World[World physics and resources]
-    Memory[Associative memory]
-    Dream[Bounded replay]
-    Sim[Parallel policy evaluation + ordered state updates]
-    Model --> Sim
-    RNG --> Sim
-    World --> Sim
-    Memory --> Sim
-    Dream --> Sim
+  subgraph Project[ONEIRIC · deterministic experiment lifecycle]
+    subgraph Core[Deterministic Rust simulation core]
+      Model[Versioned model types]
+      RNG[Keyed SplitMix64]
+      World[World physics and resources]
+      Memory[Associative memory]
+      Dream[Bounded individual replay]
+      Shared[Bounded shared-dream composition]
+      Sim[Parallel policy evaluation + ordered state updates]
+      Model --> Sim
+      RNG --> Sim
+      World --> Sim
+      Memory --> Sim
+      Dream --> Sim
+      Shared --> Sim
+    end
+    Sim --> Snapshot[Telemetry · provenance · genealogy]
+    Snapshot --> GUI[Native eframe observatory]
+    GUI --> WGPU[WGPU raster backend]
+    Snapshot --> Archive[Versioned JSON state and archives]
+    Archive --> CLI[Headless 16-condition factorial runner]
+    CLI --> Plot[Observed population SVG]
+    Archive --> Restore[Checkpoint restore]
+    Restore --> Sim
   end
-  Sim --> Snapshot[Telemetry · provenance · genealogy]
-  Snapshot --> GUI[Native eframe observatory]
-  GUI --> WGPU[WGPU raster backend]
-  Snapshot --> Archive[Versioned JSON state and archives]
-  Archive --> CLI[Headless factorial runner]
-  CLI --> Plot[Observed population SVG]
-  Archive --> Restore[Checkpoint restore]
-  Restore --> Sim
+  style Project fill:#07080d,stroke:#574279,color:#f2edff
+  style Core fill:#0c0d15,stroke:#574279,color:#f2edff

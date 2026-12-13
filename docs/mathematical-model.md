@@ -2,16 +2,16 @@
 
 ## Ecological state
 
-The world is a toroidal grid with width `W` and height `H`. A cell `(x, y)` wraps its coordinates modulo `W` and `H`. Each cell has resource quantity `F(x,y) ∈ [0,1]` and fixed hazard intensity `H(x,y) ∈ [0,0.2]`. Initialization derives a pseudo-random stream from the master seed and cell index. At each tick, a cell with a keyed probability of `0.055` gains between `0.12` and `0.24` resource, capped at `1`.
+The world is a toroidal grid with width `W` and height `H`. A cell `(x, y)` wraps coordinates modulo `W` and `H`. Each cell has food quantity `F(x,y) ∈ [0,1]` and fixed hazard intensity `Z(x,y) ∈ [0,0.2]`. Initialization derives a pseudo-random stream from the master seed and cell index. At each tick, a cell with keyed probability `0.055` gains between `0.12` and `0.24` food, capped at `1`.
 
-An organism has location, energy `E`, age, a genome, five action values `Q[a]`, and up to `M` event traces. Its five actions are stay, north, east, south, and west. Its genome stores exploration `ε`, risk sensitivity `ρ`, sociality `σ`, and a learning rate `α`.
+An organism has a location, energy `E`, age, genome, five action values `Q[a]`, and up to `M` event memories. Actions are stay, north, east, south, and west. The genome stores exploration `ε`, risk sensitivity `ρ`, sociality `σ`, and learning rate `α`.
 
 ## Action selection
 
-For candidate action `a` and resulting cell `s'`, the base utility is:
+For candidate action `a` and destination cell `s'`, base utility is
 
 \[
-U_0(a)=1.8F(s')-H(s')(1.8+3.5\rho)-0.045\,\mathbf{1}[a\ne\text{stay}].
+U_0(a)=1.8F(s')-Z(s')(1.8+3.5\rho)-0.045\,\mathbf{1}[a\ne\text{stay}].
 \]
 
 When experiential learning is enabled, the score adds an action-value estimate and cue-matched memory recall:
@@ -20,18 +20,18 @@ When experiential learning is enabled, the score adds an action-value estimate a
 U(a)=U_0(a)+0.35Q[a]+0.08A[a,c]+\eta_a,
 \]
 
-where `c` is the candidate tile’s cue, `A[a,c]` is the sum of matching memory valence weighted by salience and a recency factor, and `η` is keyed exploration noise bounded by the genome’s exploration value. Ties follow the fixed action order.
+where `c` is the destination cue and `A[a,c]` is recalled valence weighted by salience and freshness. Keyed exploration noise `ηₐ` is bounded by the genome’s exploration value. Ties follow the fixed action order.
 
-For memory `m`, cue-matched recall applies freshness `1 / (1 + 0.002 age_m)` and contributes `salience_m × valence_m × freshness` to its recorded action. The memory store multiplies each salience by `0.997` per waking tick and removes records below `0.025`. New records evict the oldest trace if the configured capacity is full.
+For memory `m`, cue-matched recall applies freshness `1 / (1 + 0.002 age_m)` and contributes `salience_m × valence_m × freshness` to its recorded action. The memory store multiplies salience by `0.997` per waking tick and removes records below `0.025`. New records evict the oldest trace when the configured capacity is full.
 
-## Energy and experiential updates
+## Energy and waking updates
 
-Each step pays basal energy `0.10`. If the destination has at least `0.12` food, the organism consumes `0.12`, gains `0.72` energy, and receives reward `+1`. A hazard event occurs when a keyed uniform draw is below `0.35 × H(s')`; it removes `1.35` energy and contributes reward `−1`. Energy is clamped to `[−4, 16]`, then organisms with nonpositive energy or age `2,000` are removed. Resource collection and threat encounters are recorded in organism and group counters.
+Each step costs `0.10` energy. If the destination contains at least `0.12` food, the organism consumes `0.12`, gains `0.72` energy, and receives reward `+1`. A hazard event occurs when a keyed uniform draw is below `0.35 × Z(s')`; it removes `1.35` energy and contributes reward `−1`. Energy is clamped to `[−4, 16]`. Organisms with nonpositive energy or age `2,000` are removed.
 
-The waking reward proxy is:
+The waking reward proxy is
 
 \[
-r=\mathbf{1}[\text{food}]-\mathbf{1}[\text{hazard}]-0.10.
+r=\mathbf{1}[\text{food consumed}]-\mathbf{1}[\text{hazard event}]-0.10.
 \]
 
 When learning is enabled, the selected action value changes by a bounded delta rule:
@@ -40,45 +40,69 @@ When learning is enabled, the selected action value changes by a bounded delta r
 Q[a]\leftarrow \operatorname{clip}(Q[a]+\alpha(r-Q[a]),-4,4).
 \]
 
-Every thirty ticks, an organism with energy at least `8` may reproduce with keyed probability `0.035`, provided the population is below four times its initial size. The parent pays `3.4` energy. The child starts with `3.4` energy. Its genome traits receive small bounded mutations, and its parent ID is saved.
+Every thirty ticks, an organism with energy at least `8` may reproduce with keyed probability `0.035`, if population is below four times its initial size. The parent pays `3.4` energy, and the child starts with `3.4`. Genome traits receive small bounded mutations; the child’s learning rate mutation is scaled by `0.3`. Parent IDs are retained.
 
 ## Programmed dream replay
 
-An enabled organism runs replay every `D` ticks if it has at least one memory. A starting trace index is derived from the seed, tick, and organism ID. The replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue.
+When dreaming is enabled, each organism with stored memories replays every `D` ticks. A starting trace index is derived from seed, tick, and organism ID. Replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue.
 
-If `d_max` is the configured recursion-depth bound and `B` is the per-organism replay node budget, every replay satisfies:
+If `d_max` is the recursion-depth bound and `B` is the per-organism replay-node budget, each replay satisfies
 
 \[
 0\le d\le d_{\max},\qquad N_{\text{nodes}}\le B.
 \]
 
-A threat-tagged replay applies a small negative adjustment to its recorded action value; other traces apply a bounded reward-proxy adjustment. Those updates happen only when the learning toggle is enabled. Each visited node records the source memory ID, cue, action, symbol, tick, parent node, and recursion depth. This allows the observatory to display the executed replay tree.
+A threat-tagged replay applies a small negative adjustment to its recorded action value. Other traces apply a bounded reward-proxy adjustment. These updates occur only when learning is enabled. Each visited node stores the source memory ID, cue, action, symbol, tick, parent node, and recursion depth.
 
-## Memory exchange
+## Waking memory exchange
 
-At configured intervals, each organism considers other living agents with an eligible trace. Candidates must be within toroidal Manhattan distance six, and the donor must have `σ ≥ 0.25`. The receiver chooses the closest candidate; ties sort by donor ID. At most one newest trace is copied to each receiver in one exchange phase. Duplicates are skipped. A copied trace’s salience is multiplied by `0.8`, and the original source ID remains attached.
+At configured intervals, each organism considers other living agents with an eligible trace. Donors must have sociality `σ ≥ 0.25` and be within toroidal Manhattan distance six. Each receiver chooses the closest eligible donor; ties sort by donor ID. At most one newest trace transfers to each receiver per exchange phase. Duplicate memories are skipped. A transferred trace’s salience is multiplied by `0.8`, and its original source ID remains attached.
 
-This protocol is deliberately simple. It does not match contact opportunities across individually selected agents, impose a yoked-transfer control, or subtract an explicit donor energy cost. Group exchange effects therefore remain a hypothesis to test with future controls.
+This protocol does not match contact opportunities across individually selected agents, impose a yoked-transfer control, or subtract an explicit donor energy cost. These controls remain future work.
+
+## Shared-dream composition
+
+A shared scene is composed at a dream interval only when both dreaming and the shared-dream toggle are enabled. Eligible organisms have sociality `σ ≥ 0.25`. The simulation processes candidate anchors in organism-ID order. It groups each unassigned anchor with up to three unassigned eligible organisms whose toroidal Manhattan distance from that anchor is at most six. This forms disjoint groups of two to four; an organism cannot join two scenes at the same interval.
+
+Each participant contributes up to two most-recent stored memories. The pooled candidates are ranked by descending salience, then descending creation tick, contributor ID, and memory ID. The first `B` become scene fragments, where `B` is the configured dream-node budget. Empty fragment pools produce no scene. This process creates at most `1,024` sessions per interval.
+
+A fragment records its current contributor, original source ID, memory ID, cue, action, valence, salience, and symbol. It remains in the serialized shared-scene record and is not inserted into another organism’s waking memory store. This separates shared-scene composition from waking memory exchange.
+
+If experiential learning is enabled, each participant receives one fixed policy update per scene fragment. For fragment `f` and its recorded action `a_f`, the update is
+
+\[
+\Delta Q[a_f]=\begin{cases}
+-0.06\max(0,s_f), & c_f=\text{Threat},\\
+0.018v_fs_f, & \text{otherwise},
+\end{cases}
+\qquad Q[a_f]\leftarrow\operatorname{clip}(Q[a_f]+\Delta Q[a_f],-4,4),
+\]
+
+where `s_f` is fragment salience, `v_f` is valence, and `c_f` is cue. The fragment action index is bounded to the five available actions. The learning flag is saved with the session. Shared dreams cannot occur when ordinary dreaming is disabled, so shared-dream-on arms in that condition are structural inert controls.
+
+Shared session history retains at most `20,000` sessions per simulation. A session contains at most four participants and at most `B` fragments. These limits bound retained data and scene composition. They do not set a time budget for the entire run.
 
 ## Factorial controls and outcomes
 
-The experiment runner evaluates every combination of three binary factors: offline dream replay, local memory exchange, and experiential policy learning. This yields eight arms. All arms in a replicate share the same seed, initial world, and initial population generation. A new replicate seed is derived from the master seed and replicate index.
+The runner evaluates all combinations of four binary toggles: offline replay, waking memory exchange, experiential learning, and shared dreams. This is a nominal `2 × 2 × 2 × 2` set of 16 treatment codes. All arms within a replicate use the same seed, initial world, and initial population. A new replicate seed is derived from the master seed and replicate index.
+
+Because shared scenes require dreaming, the shared-scene toggle has no effect in the eight arms with dreaming disabled. Estimate shared-scene contrasts within dreaming-enabled arms, and account for factor interactions. The 16 labels do not make all four mechanisms causally independent.
 
 The archive reports:
 
-- **Founder survival fraction:** living organisms from the initial cohort divided by initial population. Descendants do not count as founder survivors.
-- **Final population:** current living founders plus descendants.
-- **Food per initial agent** and **threat events per initial agent:** cumulative counts normalized by the initial cohort size.
-- **Mean energy** and **mean trace count among current survivors:** survivor-only summaries, so they are interpreted alongside founder survival.
-- **Behavioral diversity:** count of distinct four-trait genome bins among living organisms.
-- **Replay, recursion, exchange, and recurring-code counts:** mechanism outputs and computational work indicators.
-- **Deterministic work units:** ticks multiplied by initial population, plus recorded dream nodes and exchanged traces. This is an operation proxy, not a measured instruction count.
-- **Runtime:** wall-clock microseconds for profiling only; it is not reproducible.
+- **Founder survival fraction:** living members of the initial cohort divided by initial population. Descendants do not count as founder survivors.
+- **Final population:** living founders plus descendants.
+- **Food per initial agent** and **threat events per initial agent:** cumulative counters normalized by initial population.
+- **Mean energy** and **mean memory count among survivors:** conditional on survival.
+- **Behavioral diversity:** number of distinct four-trait genome bins among living organisms.
+- **Replay, recursion, exchange, and shared-scene counts:** mechanism outputs and computational-work indicators.
+- **Deterministic work units:** ticks multiplied by initial population, plus recorded replay nodes, exchange copies, and shared fragments. This is an operation proxy, not an instruction count.
+- **Runtime:** wall-clock microseconds for profiling only; it varies with the host.
 
-A recurring code is one whose replay counter reaches three. The threshold is a software definition. This measure does not establish that organisms formed a shared symbolic meaning. A complete scientific comparison should include more seeds, per-seed distributions, held-out world patterns, neutral-replay controls, and transfer controls matched for information volume.
+A recurring code is one whose replay counter reaches three. This is a software threshold, not evidence of shared semantic meaning. A complete comparison should include more seeds, per-seed distributions, held-out world patterns, neutral-replay controls, and information-matched transfer controls.
 
 ## Reproducibility boundary
 
-Random streams use the named SplitMix64 implementation and stable semantic keys. Agent choice is parallel and indexed; state mutation is serialized in stable vector order. Archives record model and RNG versions, config, seeds, telemetry, and complete terminal states. The benchmark reports deterministic state fingerprints separately from elapsed time.
+Random streams use the named SplitMix64 implementation and stable semantic keys. Agent choice is parallel and indexed; state mutation is serialized in stable vector order. Archives record model and RNG versions, config, seeds, telemetry, and terminal states. Shared-dream history is part of the serialized simulation state.
 
-The implementation uses `f32` arithmetic. It targets repeatability for the same model and compatible Rust runtime, not bit-identical outcomes across all CPU architectures, compiler optimizations, or graphics drivers. GPU rendering is observational and is not part of random-number generation or ecological state updates.
+The implementation uses `f32` arithmetic. It targets repeatability for the same model and compatible Rust floating-point runtime, not bit identity across all CPU architectures, compiler optimizations, or graphics drivers. GPU rendering is observational and does not participate in random-number generation or ecological state updates.
