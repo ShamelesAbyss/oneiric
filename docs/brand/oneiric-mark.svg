@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" role="img" aria-labelledby="title"><title id="title">ONEIRIC orbital dream emblem</title><g transform="translate(110 110)"><g fill="none">
+<circle r="87" stroke="#6b4a9d" stroke-width="1" stroke-dasharray="2 8"/>
+<ellipse rx="79" ry="45" transform="rotate(-35)" stroke="#bd9cff" stroke-width="2.3" stroke-dasharray="322 75" stroke-linecap="round"/>
+<ellipse rx="79" ry="45" transform="rotate(35)" stroke="#7354bb" stroke-width="1.4" stroke-dasharray="190 207" stroke-linecap="round"/>
+<circle r="42" stroke="#9a77de" stroke-width="1.5"/>
+<circle r="30" stroke="#a58ce5" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2 5"/>
+<path d="M 0 -31 Q -34 0 0 31 Q 19 0 0 -31 Z" fill="#b99aef" fill-opacity=".16" stroke="#d9c8ff" stroke-width="1.2"/>
+<path d="M 0 -17 Q 19 0 0 17 Q -19 0 0 -17 Z" fill="#b99aef" stroke="#eee5ff" stroke-width="1"/>
+<circle r="4.5" fill="#faf3ff"/>
+<circle cx="65" cy="-44" r="4" fill="#e4d4ff"/>
+<circle cx="-64" cy="43" r="3" fill="#9b78e5"/>
+<path d="M0 -99 V-92 M0 92 V99 M-99 0 H-92 M92 0 H99" stroke="#a98dd9" stroke-width="1"/>
+</g></g></svg>
