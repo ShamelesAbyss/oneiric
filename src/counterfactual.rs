@@ -166,12 +166,22 @@ pub(crate) fn destination(position: usize, action: u8) -> usize {
     }
 }
 
-fn rollout(mut tiles: [Tile; TILES], org: &Organism, initial: u8, seed: u64) -> Rollout {
+fn rollout(tiles: [Tile; TILES], org: &Organism, initial: u8, seed: u64) -> Rollout {
+    rollout_n(tiles, org, initial, seed, HORIZON)
+}
+
+pub(crate) fn rollout_n(
+    mut tiles: [Tile; TILES],
+    org: &Organism,
+    initial: u8,
+    seed: u64,
+    horizon: usize,
+) -> Rollout {
     let mut position = CENTER;
     let mut balance = 0.0;
-    let mut transitions = Vec::with_capacity(HORIZON);
+    let mut transitions = Vec::with_capacity(horizon);
     // Fixed-horizon execution both arms; no hidden compute savings from early stopping.
-    for tick in 0..HORIZON {
+    for tick in 0..horizon {
         let action = if tick == 0 {
             initial
         } else {

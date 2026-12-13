@@ -5,6 +5,7 @@ use crate::{
         DreamNode, LineageRecord, Organism, RunConfig, SharedDreamSession, SimStats,
         TelemetryPoint, Treatment,
     },
+    nested::{self, NestMode},
     persistence,
     sim::Simulation,
     world::World,
@@ -27,6 +28,7 @@ pub(crate) struct Snapshot {
     pub dream_history: Vec<DreamNode>,
     pub executable_scene: Option<Scene>,
     pub collective_scene: Option<collective::Scene>,
+    pub nested_trial: Option<nested::Trial>,
     pub shared_dream_history: Vec<SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub omitted_lineage_records: u64,
@@ -105,6 +107,13 @@ impl Snapshot {
                     .find(|s| s.participants.iter().any(|p| p.id == id))
                     .cloned()
             }),
+            nested_trial: focus.and_then(|id| {
+                sim.nested_history
+                    .iter()
+                    .rev()
+                    .find(|trial| trial.organism_id == id)
+                    .cloned()
+            }),
             genealogy: sim.genealogy.clone(),
             omitted_lineage_records: sim.omitted_lineage_records(),
             focus,
@@ -124,6 +133,7 @@ pub(crate) enum Command {
         treatment: Treatment,
         dream_mode: DreamMode,
         shared_mode: SharedMode,
+        nest_mode: NestMode,
     },
     Save(PathBuf),
     Load(PathBuf),
@@ -165,11 +175,13 @@ impl Worker {
                             treatment,
                             dream_mode,
                             shared_mode,
+                            nest_mode,
                         } => {
                             let mut config = sim.config.clone();
                             config.seed = seed;
                             config.dream_mode = dream_mode;
                             config.shared_mode = shared_mode;
+                            config.nest_mode = nest_mode;
                             Some(match Simulation::new(config, treatment) {
                                 Ok(replacement) => {
                                     sim = replacement;
@@ -304,6 +316,7 @@ mod tests {
                 treatment: FACTORIAL_ARMS[0],
                 dream_mode: DreamMode::Neutral,
                 shared_mode: SharedMode::SharedHabitat,
+                nest_mode: NestMode::FlatControl,
             },
             None
         ));
@@ -313,6 +326,7 @@ mod tests {
         assert_eq!(reset.snapshot.tick, 0);
         assert_eq!(reset.snapshot.config.dream_mode, DreamMode::Neutral);
         assert_eq!(reset.snapshot.config.shared_mode, SharedMode::SharedHabitat);
+        assert_eq!(reset.snapshot.config.nest_mode, NestMode::FlatControl);
         assert!(worker.submit(Command::Load(path), None));
         let loaded = await_reply(&mut worker);
         assert!(loaded.replaced_world);

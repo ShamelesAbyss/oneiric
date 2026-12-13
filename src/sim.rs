@@ -5,7 +5,7 @@ use crate::model::{
 };
 use crate::rng::{DetRng, keyed_seed};
 use crate::world::World;
-use crate::{collective, counterfactual, dream};
+use crate::{collective, counterfactual, dream, nested};
 use anyhow::ensure;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,7 @@ pub struct Simulation {
     pub genealogy: Vec<LineageRecord>,
     pub executable_dream_history: VecDeque<counterfactual::Scene>,
     pub collective_history: VecDeque<collective::Scene>,
+    pub nested_history: VecDeque<nested::Trial>,
     pub next_id: u64,
     pub initial_population: usize,
 }
@@ -99,6 +100,7 @@ impl Simulation {
             genealogy,
             executable_dream_history: VecDeque::new(),
             collective_history: VecDeque::new(),
+            nested_history: VecDeque::new(),
             next_id: 0,
         };
         sim.next_id = sim.population.len() as u64;
@@ -252,6 +254,19 @@ impl Simulation {
                     self.stats.executable_scenes += 1;
                     self.stats.executable_steps += (2 * counterfactual::HORIZON) as u64;
                     self.stats.scene_consolidations += u64::from(scene.applied_delta > 0.0);
+                    if let Some(trial) = nested::execute(
+                        &scene,
+                        org,
+                        &self.config,
+                        &self.world,
+                        self.treatment.active().solo_replay_updates,
+                    ) {
+                        self.stats.nested_trials += 1;
+                        self.stats.nested_layers += trial.layers.len() as u64;
+                        self.stats.nested_decisions += u64::from(trial.decisions);
+                        self.stats.nested_consolidations += u64::from(trial.applied_delta > 0.0);
+                        nested::record(&mut self.nested_history, trial);
+                    }
                     counterfactual::retain_recent(&mut self.executable_dream_history, scene);
                 }
             }
@@ -641,6 +656,14 @@ impl Simulation {
                     .iter()
                     .all(|scene| scene.valid(&self.config, self.tick)),
             "invalid collective dream history"
+        );
+        ensure!(
+            self.nested_history.len() <= nested::HISTORY_LIMIT
+                && self
+                    .nested_history
+                    .iter()
+                    .all(|trial| trial.valid(&self.config, self.tick)),
+            "invalid nested dream history"
         );
         for session in &self.shared_dream_history {
             ensure!(

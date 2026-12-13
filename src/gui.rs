@@ -3,6 +3,7 @@ use crate::counterfactual::{self, Distortion, DreamMode, Scene};
 use crate::experiment::{self, ExperimentArchive};
 use crate::gui_worker::{Command as WorldCommand, Snapshot, Worker};
 use crate::model::{FACTORIAL_ARMS, RunConfig, Treatment};
+use crate::nested::{self, NestMode};
 use crate::observatory;
 use crate::rng::{DetRng, keyed_seed};
 use crate::sim::Simulation;
@@ -22,6 +23,14 @@ enum View {
 enum Dimension {
     TwoD,
     ThreeD,
+}
+
+struct SoloView<'a> {
+    title: String,
+    subtitle: String,
+    tiles: &'a [counterfactual::Tile],
+    paths: [&'a counterfactual::Rollout; 2],
+    footer: String,
 }
 
 pub fn launch() -> anyhow::Result<()> {
@@ -57,6 +66,7 @@ struct OneiricApp {
     zoom: f32,
     instance_budget: usize,
     collective_cursor: usize,
+    layer_cursor: usize,
     render_ms: f32,
     fps: f32,
     recent_frame_ms: Vec<f32>,
@@ -95,6 +105,7 @@ impl OneiricApp {
             zoom: 1.0,
             instance_budget: 8192,
             collective_cursor: counterfactual::HORIZON,
+            layer_cursor: 0,
             render_ms: 0.0,
             fps: 0.0,
             recent_frame_ms: Vec::new(),
@@ -113,12 +124,23 @@ impl OneiricApp {
         self.worker_available && self.worker.submit(command, self.selected_id)
     }
 
-    fn restart(&mut self, treatment: Treatment, dream_mode: DreamMode, shared_mode: SharedMode) {
+    fn restart(
+        &mut self,
+        treatment: Treatment,
+        dream_mode: DreamMode,
+        shared_mode: SharedMode,
+        nest_mode: NestMode,
+    ) {
         if self.submit(WorldCommand::Reset {
             seed: self.next_seed,
             treatment,
             dream_mode,
             shared_mode,
+            nest_mode: if dream_mode == DreamMode::Replay {
+                NestMode::Off
+            } else {
+                nest_mode
+            },
         }) {
             self.running = false;
             self.accumulator = 0.0;
@@ -139,6 +161,7 @@ impl OneiricApp {
                     self.selected_id = None;
                     self.accumulator = 0.0;
                     self.next_seed = self.sim.config.seed;
+                    self.layer_cursor = 0;
                 }
                 if self.sim.tick >= crate::model::MAX_TICKS {
                     self.running = false;
@@ -221,7 +244,7 @@ impl OneiricApp {
                     self.accumulator = 0.0;
                 }
                 if ui.add_enabled(ready && can_advance, egui::Button::new("STEP")).clicked() { self.submit(WorldCommand::Advance(1)); }
-                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode, self.sim.config.shared_mode); }
+                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode, self.sim.config.shared_mode, self.sim.config.nest_mode); }
             });
             ui.add_space(6.0);
             ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
@@ -239,7 +262,7 @@ impl OneiricApp {
                 });
             });
             if FACTORIAL_ARMS[arm_idx].code() != self.sim.treatment.code() {
-                self.restart(FACTORIAL_ARMS[arm_idx], self.sim.config.dream_mode, self.sim.config.shared_mode);
+                self.restart(FACTORIAL_ARMS[arm_idx], self.sim.config.dream_mode, self.sim.config.shared_mode, self.sim.config.nest_mode);
             }
             ui.horizontal_wrapped(|ui| {
                 flag(ui, "DREAMS", self.sim.treatment.dreams);
@@ -258,7 +281,7 @@ impl OneiricApp {
                 }).response.on_hover_text("Changing the solo dreaming engine starts a new cohort at the selected reset seed. Save first to keep this cohort.");
             });
             if dream_mode != self.sim.config.dream_mode {
-                self.restart(self.sim.treatment, dream_mode, self.sim.config.shared_mode);
+                self.restart(self.sim.treatment, dream_mode, self.sim.config.shared_mode, self.sim.config.nest_mode);
             }
             ui.add_space(6.0);
             let mut shared_mode = self.sim.config.shared_mode;
@@ -271,7 +294,29 @@ impl OneiricApp {
                     }).response.on_hover_text("Changing group mode starts a fresh cohort. Select a factorial arm with shared dreaming to run Phantasos.");
             });
             if shared_mode != self.sim.config.shared_mode {
-                self.restart(self.sim.treatment, self.sim.config.dream_mode, shared_mode);
+                self.restart(self.sim.treatment, self.sim.config.dream_mode, shared_mode, self.sim.config.nest_mode);
+            }
+            let mut nest_mode = self.sim.config.nest_mode;
+            ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
+                egui::ComboBox::from_id_salt("nest_mode").selected_text(match nest_mode {
+                    NestMode::Off => "Layers: off",
+                    NestMode::FlatControl => "Layers: flat control",
+                    NestMode::Recursive => "Layers: recursive",
+                }).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut nest_mode, NestMode::Off, "Layers: off");
+                    ui.selectable_value(&mut nest_mode, NestMode::FlatControl, "Layers: flat control");
+                    ui.selectable_value(&mut nest_mode, NestMode::Recursive, "Layers: recursive");
+                }).response.on_hover_text("Changing layer mode starts a fresh cohort. Layers require executable solo dreams.");
+            });
+            if nest_mode != self.sim.config.nest_mode {
+                let solo = if self.sim.config.dream_mode == DreamMode::Replay && nest_mode != NestMode::Off {
+                    DreamMode::Counterfactual
+                } else { self.sim.config.dream_mode };
+                self.restart(self.sim.treatment, solo, self.sim.config.shared_mode, nest_mode);
+            }
+            if self.view == View::Dreams && let Some(trial) = &self.sim.nested_trial {
+                self.layer_cursor = self.layer_cursor.min(trial.layers.len());
+                ui.add(egui::Slider::new(&mut self.layer_cursor, 0..=trial.layers.len()).text("layer (0 = root)"));
             }
             if self.view == View::SharedDreams && self.sim.config.shared_mode != SharedMode::Replay {
                 ui.add(egui::Slider::new(&mut self.collective_cursor, 0..=counterfactual::HORIZON).text("scene step"));
@@ -324,6 +369,7 @@ impl OneiricApp {
             ui.label(format!("shared scenes {:>5}", self.sim.stats.shared_dream_sessions));
             ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
             ui.label(format!("group habitats {:>4}", self.sim.stats.collective_scenes));
+            ui.label(format!("nested trials {:>5}", self.sim.stats.nested_trials));
             ui.label(format!("UI update    {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
             ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
             ui.add_space(8.0);
@@ -575,6 +621,16 @@ impl OneiricApp {
 
     fn draw_dreams(&self, painter: &egui::Painter, rect: Rect) {
         if self.sim.config.dream_mode != DreamMode::Replay {
+            if let Some(trial) = &self.sim.nested_trial
+                && Some(trial.organism_id) == self.selected_id
+                && let Some(layer) = self
+                    .layer_cursor
+                    .checked_sub(1)
+                    .and_then(|i| trial.layers.get(i))
+            {
+                self.draw_nested_layer(painter, rect, trial, layer);
+                return;
+            }
             if let Some(scene) = self.sim.executable_scene.as_ref()
                 && Some(scene.organism_id) == self.selected_id
             {
@@ -709,25 +765,76 @@ impl OneiricApp {
             Distortion::HazardFront => "Hazard front",
             Distortion::Mosaic => "Memory mosaic",
         };
+        let obs = scene.anchor.observation;
+        self.draw_solo_paths(
+            painter,
+            rect,
+            SoloView {
+                title: format!(
+                    "MORPHEUS · {name} · organism {} · tick {}",
+                    scene.organism_id, scene.tick
+                ),
+                subtitle: format!(
+                    "Observed anchor: ({}, {}) at tick {} · ◇ sourced tile",
+                    obs.x, obs.y, scene.anchor.original_tick
+                ),
+                tiles: &scene.initial_tiles,
+                paths: [&scene.familiar, &scene.alternative],
+                footer: format!(
+                    "Violet familiar {:+.2} · Mint alternative {:+.2} · Waking update {:+.3}",
+                    scene.familiar.utility, scene.alternative.utility, scene.applied_delta
+                ),
+            },
+        );
+    }
+
+    fn draw_nested_layer(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        trial: &nested::Trial,
+        layer: &nested::Layer,
+    ) {
+        let parent = layer
+            .parent
+            .map_or_else(|| "root".to_owned(), |i| (i + 1).to_string());
+        self.draw_solo_paths(
+            painter,
+            rect,
+            SoloView {
+                title: format!(
+                    "OUROBOROS · layer {} of {} · depth {} · parent {parent}",
+                    layer.index + 1,
+                    trial.layers.len(),
+                    layer.depth
+                ),
+                subtitle: format!(
+                    "From parent position ({}, {}) · {} / {} added decisions · ◇ sourced tile",
+                    layer.source_x, layer.source_y, trial.decisions, trial.budget
+                ),
+                tiles: &layer.initial_tiles,
+                paths: [&layer.reference, &layer.alternate],
+                footer: format!(
+                    "Violet reference {:+.2} · Mint alternative {:+.2} · Whole-trial update {:+.3}",
+                    layer.reference.utility, layer.alternate.utility, trial.applied_delta
+                ),
+            },
+        );
+    }
+
+    fn draw_solo_paths(&self, painter: &egui::Painter, rect: Rect, view: SoloView<'_>) {
         let text = Color32::from_rgb(211, 196, 245);
         painter.text(
             rect.left_top() + Vec2::new(16.0, 15.0),
             egui::Align2::LEFT_TOP,
-            format!(
-                "MORPHEUS · {name} · organism {} · tick {}",
-                scene.organism_id, scene.tick
-            ),
+            view.title,
             FontId::monospace(14.0),
             text,
         );
-        let obs = scene.anchor.observation;
         painter.text(
             rect.left_top() + Vec2::new(16.0, 38.0),
             egui::Align2::LEFT_TOP,
-            format!(
-                "Observed anchor: ({}, {}) at tick {} · ◇ sourced tile · other cells are synthetic",
-                obs.x, obs.y, scene.anchor.original_tick
-            ),
+            view.subtitle,
             FontId::monospace(11.0),
             text,
         );
@@ -735,7 +842,7 @@ impl OneiricApp {
         let cells = counterfactual::SIDE;
         let step = size / cells as f32;
         let origin = Pos2::new(rect.center().x - size / 2.0, rect.top() + 64.0);
-        for (index, tile) in scene.initial_tiles.iter().enumerate() {
+        for (index, tile) in view.tiles.iter().enumerate() {
             let pos =
                 origin + Vec2::new((index % cells) as f32 * step, (index / cells) as f32 * step);
             let area = Rect::from_min_size(pos, Vec2::splat((step - 2.0).max(1.0)));
@@ -763,8 +870,8 @@ impl OneiricApp {
         let familiar_color = Color32::from_rgb(205, 156, 255);
         let alternative_color = Color32::from_rgb(120, 251, 218);
         for (path, color, offset) in [
-            (&scene.familiar, familiar_color, -step * 0.10),
-            (&scene.alternative, alternative_color, step * 0.10),
+            (view.paths[0], familiar_color, -step * 0.10),
+            (view.paths[1], alternative_color, step * 0.10),
         ] {
             let mut from = center(3, 3) + Vec2::splat(offset);
             for (i, movement) in path.transitions.iter().enumerate() {
@@ -785,10 +892,7 @@ impl OneiricApp {
         painter.text(
             Pos2::new(origin.x, origin.y + size + 8.0),
             egui::Align2::LEFT_TOP,
-            format!(
-                "Violet familiar {:+.2} · Mint alternative {:+.2} · Waking update {:+.3}",
-                scene.familiar.utility, scene.alternative.utility, scene.applied_delta
-            ),
+            view.footer,
             FontId::monospace(11.0),
             text,
         );

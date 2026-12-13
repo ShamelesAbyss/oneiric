@@ -9,6 +9,7 @@ pub mod gui;
 mod gui_worker;
 pub mod memory;
 pub mod model;
+pub mod nested;
 pub mod observatory;
 pub mod persistence;
 pub mod rng;
@@ -16,5 +17,5 @@ pub mod shared_dream;
 pub mod sim;
 pub mod world;
 
-pub const MODEL_VERSION: &str = "oneiric-model-phantasos-1";
+pub const MODEL_VERSION: &str = "oneiric-model-ouroboros-1";
 pub const RNG_VERSION: &str = "oneiric-splitmix64-v1";

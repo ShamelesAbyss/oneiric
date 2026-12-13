@@ -303,6 +303,9 @@ pub struct RunConfig {
     pub render_instance_budget: usize,
     pub dream_mode: crate::counterfactual::DreamMode,
     pub shared_mode: crate::collective::SharedMode,
+    pub nest_mode: crate::nested::NestMode,
+    pub nest_budget: u8,
+    pub nest_depth: u8,
 }
 
 impl Default for RunConfig {
@@ -321,6 +324,9 @@ impl Default for RunConfig {
             render_instance_budget: 8_192,
             dream_mode: Default::default(),
             shared_mode: Default::default(),
+            nest_mode: Default::default(),
+            nest_budget: 24,
+            nest_depth: 3,
         }
     }
 }
@@ -362,6 +368,20 @@ impl RunConfig {
             (1..=262_144).contains(&self.render_instance_budget),
             "render budget must be between 1 and 262144"
         );
+        anyhow::ensure!(
+            (1..=8).contains(&self.nest_depth),
+            "nested depth must be between 1 and 8"
+        );
+        anyhow::ensure!(
+            self.nest_budget <= crate::nested::MAX_BUDGET,
+            "nested decision budget exceeds 64"
+        );
+        anyhow::ensure!(
+            self.nest_mode == crate::nested::NestMode::Off
+                || (self.dream_mode != crate::counterfactual::DreamMode::Replay
+                    && self.nest_budget as usize >= 2 * crate::nested::CHILD_HORIZON),
+            "nested trials require executable solo dreaming and a budget of at least 8 decisions"
+        );
         Ok(())
     }
 }
@@ -390,6 +410,10 @@ pub struct SimStats {
     pub collective_contested_cells: u64,
     pub collective_trace_transfers: u64,
     pub collective_consolidations: u64,
+    pub nested_trials: u64,
+    pub nested_layers: u64,
+    pub nested_decisions: u64,
+    pub nested_consolidations: u64,
     pub symbol_counts: BTreeMap<u16, u64>,
 }
 

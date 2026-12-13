@@ -38,6 +38,12 @@ enum Command {
         dream_mode: oneiric::counterfactual::DreamMode,
         #[arg(long, value_enum, default_value = "replay")]
         shared_mode: oneiric::collective::SharedMode,
+        #[arg(long, value_enum, default_value = "off")]
+        nest_mode: oneiric::nested::NestMode,
+        #[arg(long, default_value_t = 24)]
+        nest_budget: u8,
+        #[arg(long, default_value_t = 3)]
+        nest_depth: u8,
         #[arg(long, default_value = "oneiric_experiment.json")]
         output: PathBuf,
         #[arg(long, default_value = "oneiric_population.svg")]
@@ -77,6 +83,9 @@ fn main() -> anyhow::Result<()> {
             replicates,
             dream_mode,
             shared_mode,
+            nest_mode,
+            nest_budget,
+            nest_depth,
             output,
             svg,
         }) => {
@@ -88,6 +97,9 @@ fn main() -> anyhow::Result<()> {
                 world_height: height,
                 dream_mode,
                 shared_mode,
+                nest_mode,
+                nest_budget,
+                nest_depth,
                 ..Default::default()
             };
             let archive = experiment::run_factorial(config, replicates)?;
@@ -99,7 +111,7 @@ fn main() -> anyhow::Result<()> {
             for arm in &first.arms {
                 let o = &arm.outcome;
                 println!(
-                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} replay-nodes={} dream-scenes={} consolidations={} exchange={} shared-groups={} interactive-rooms={} contested={} direct-dream-transfers={} genome-bins={} work={} runtime={}us",
+                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} replay-nodes={} dream-scenes={} consolidations={} exchange={} shared-groups={} interactive-rooms={} contested={} direct-dream-transfers={} nested-steps={} genome-bins={} work={} runtime={}us",
                     arm.code,
                     o.population_final,
                     o.survival_fraction,
@@ -113,6 +125,7 @@ fn main() -> anyhow::Result<()> {
                     o.collective_scenes,
                     o.collective_contested_cells,
                     o.collective_trace_transfers,
+                    o.nested_decisions,
                     o.genome_trait_bins,
                     o.deterministic_work_units,
                     o.runtime_micros
