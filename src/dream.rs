@@ -32,6 +32,7 @@ pub fn replay(
     let first = rng.index(len);
     let mut stack = vec![(first, 0u8, None::<u64>)];
     let mut report = DreamReport::default();
+    let mut visited = vec![false; len];
 
     while let Some((idx, depth, parent_id)) = stack.pop() {
         if report.nodes >= config.dream_node_budget {
@@ -40,6 +41,7 @@ pub fn replay(
         let Some(memory) = org.memories.get(idx).cloned() else {
             continue;
         };
+        visited[idx] = true;
         let node_id = keyed_seed(
             config.seed,
             tick,
@@ -84,11 +86,11 @@ pub fn replay(
             // Follow the next memory sharing a symbol, then the next cue-matched trace.
             let next = (0..len)
                 .find(|&candidate| {
-                    candidate != idx && org.memories[candidate].symbol == memory.symbol
+                    !visited[candidate] && org.memories[candidate].symbol == memory.symbol
                 })
                 .or_else(|| {
                     (0..len).find(|&candidate| {
-                        candidate != idx && org.memories[candidate].cue == memory.cue
+                        !visited[candidate] && org.memories[candidate].cue == memory.cue
                     })
                 });
             if let Some(next_idx) = next {
@@ -158,6 +160,10 @@ mod tests {
         assert_eq!(r.recursive_nodes, r.nodes.saturating_sub(1));
         assert_eq!(r.trace.len(), r.nodes);
         assert_eq!(r.trace.last().unwrap().depth, r.maximum_depth);
+
+        assert_eq!(r.nodes, 3);
+        let unique: std::collections::BTreeSet<_> = r.trace.iter().map(|n| n.memory_id).collect();
+        assert_eq!(r.nodes, unique.len());
 
         let before = serde_json::to_vec(&org).unwrap();
         let mut disabled_stats = SimStats::default();

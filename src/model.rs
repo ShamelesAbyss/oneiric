@@ -313,6 +313,8 @@ impl RunConfig {
 pub struct SimStats {
     pub births: u64,
     pub deaths: u64,
+    /// The first terminal tick, retained even if sampling policies change later.
+    pub extinction_tick: Option<u64>,
     pub food_units: u64,
     pub threat_events: u64,
     pub dream_sessions: u64,

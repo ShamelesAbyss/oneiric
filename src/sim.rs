@@ -34,6 +34,8 @@ struct Decision {
     y: u16,
 }
 
+const BASAL_ENERGY: f32 = 0.10;
+
 impl Simulation {
     pub fn new(config: RunConfig, treatment: Treatment) -> anyhow::Result<Self> {
         config.validate()?;
@@ -92,7 +94,9 @@ impl Simulation {
 
     pub fn step(&mut self) {
         if self.population.is_empty() {
-            self.tick += 1;
+            self.tick = self.tick.saturating_add(1);
+            self.world.regrow(self.tick);
+            self.record_telemetry();
             return;
         }
         let now = self.tick;
@@ -107,7 +111,8 @@ impl Simulation {
             org.age = org.age.saturating_add(1);
             org.last_action = decision.action;
             let cell = self.world.index(org.x, org.y);
-            let mut reward = -0.10; // basal energy cost
+            org.energy -= BASAL_ENERGY;
+            let mut reward = -BASAL_ENERGY;
             if self.world.food[cell] >= 0.12 {
                 self.world.food[cell] -= 0.12;
                 org.energy += 0.72;
@@ -191,6 +196,9 @@ impl Simulation {
         self.stats.deaths += dead_ids.len() as u64;
 
         self.tick = self.tick.saturating_add(1);
+        if self.population.is_empty() {
+            self.stats.extinction_tick = Some(self.tick);
+        }
         if self.treatment.dreams && self.tick.is_multiple_of(self.config.dream_interval.max(1)) {
             for org in &mut self.population {
                 let report = dream::replay(
@@ -331,7 +339,8 @@ impl Simulation {
                 exploration: mutate(parent.genome.exploration, &mut rng),
                 risk_sensitivity: mutate(parent.genome.risk_sensitivity, &mut rng),
                 sociality: mutate(parent.genome.sociality, &mut rng),
-                learning_rate: mutate(parent.genome.learning_rate, &mut rng) * 0.3,
+                learning_rate: (parent.genome.learning_rate + (rng.unit_f32() - 0.5) * 0.024)
+                    .clamp(0.01, 1.0),
             };
             let id = self.next_id;
             self.next_id += 1;
@@ -504,6 +513,55 @@ fn decide(
 mod tests {
     use super::*;
     use crate::model::FACTORIAL_ARMS;
+
+    #[test]
+    fn basal_cost_depletes_energy_and_extinction_keeps_its_timestamp() {
+        let cfg = RunConfig {
+            population: 1,
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg, FACTORIAL_ARMS[0]).unwrap();
+        sim.world.food.fill(0.0);
+        sim.world.hazard.fill(0.0);
+        sim.population[0].energy = 0.15;
+        sim.step();
+        assert!((sim.population[0].energy - 0.05).abs() < 1e-6);
+        sim.world.food.fill(0.0);
+        sim.step();
+        assert_eq!(sim.stats.extinction_tick, Some(2));
+        assert_eq!(sim.genealogy[0].death_tick, Some(2));
+        sim.step();
+        assert_eq!(sim.stats.extinction_tick, Some(2));
+        assert_eq!(
+            sim.telemetry
+                .iter()
+                .map(|p| p.population)
+                .collect::<Vec<_>>(),
+            [1, 1, 0, 0]
+        );
+        assert_eq!(sim.telemetry.last().unwrap().tick, 3);
+    }
+
+    #[test]
+    fn inherited_learning_rate_stays_close_to_parent() {
+        let cfg = RunConfig {
+            population: 1,
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(cfg, FACTORIAL_ARMS[0]).unwrap();
+        sim.population[0].genome.learning_rate = 0.27;
+        sim.population[0].energy = 16.0;
+        sim.tick = (1..10_000)
+            .find(|&tick| {
+                let mut rng = DetRng::new(keyed_seed(sim.config.seed, tick, 0, 0x0052_4550_524F));
+                rng.unit_f32() <= 0.035
+            })
+            .unwrap();
+        sim.reproduce();
+        assert_eq!(sim.population.len(), 2);
+        let inherited = sim.population[1].genome.learning_rate;
+        assert!((inherited - 0.27).abs() <= 0.01201, "{inherited}");
+    }
 
     #[test]
     fn same_seed_yields_same_parallel_snapshot_and_trace() {

@@ -93,7 +93,7 @@ The clean comparison is awake and isolated: `awake-isolated-no-learning-no-trace
 
 ## Model and scientific scope
 
-The world is a toroidal grid with food, fixed hazards, and deterministic regrowth. Organisms choose among five actions: stay or move one tile north, east, south, or west. Energy changes with movement, food, and hazards. Reproduction uses a fixed interval, bounded mutation, and a population cap. The [mathematical model](docs/mathematical-model.md) specifies the update rules.
+The world is a toroidal grid with food, fixed hazards, and deterministic regrowth. Organisms choose among five actions: stay or move one tile north, east, south, or west. Basal metabolism, food, and hazards change energy; movement carries a decision-score penalty. Reproduction uses a fixed interval, bounded mutation, and a population cap. The [mathematical model](docs/mathematical-model.md) specifies the update rules.
 
 When trace storage is enabled, organisms encode bounded event memories. The trace-storage-off arms retain none. The learning factor controls immediate reward-driven action-value updates and, when traces are available, recall bias and trace-derived policy updates. It does not separate those learning operations. The dream factor enables periodic offline replay over stored traces. Threat traces use a programmed negative update; later outcomes are measured rather than assumed to show successful rehearsal. Waking exchange copies an eligible nearby trace while retaining source provenance.
 

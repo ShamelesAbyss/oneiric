@@ -40,11 +40,11 @@ When learning is enabled, the selected action value changes by a bounded delta r
 Q[a]\leftarrow \operatorname{clip}(Q[a]+\alpha(r-Q[a]),-4,4).
 \]
 
-Every thirty ticks, an organism with energy at least `8` may reproduce with keyed probability `0.035`, if population is below four times its initial size. The parent pays `3.4` energy, and the child starts with `3.4`. Genome traits receive small bounded mutations; the child’s learning rate mutation is scaled by `0.3`. Parent IDs are retained.
+Every thirty ticks, an organism with energy at least `8` may reproduce with keyed probability `0.035`, if population is below four times its initial size. The parent pays `3.4` energy, and the child starts with `3.4`. Genome traits receive small bounded mutations; the child inherits the parent’s learning rate plus uniform noise in approximately `[-0.012, 0.012)`, clipped to `[0.01, 1]`. The noise, not the inherited rate, is scaled. Parent IDs are retained.
 
 ## Programmed dream replay
 
-When dreaming and trace storage are enabled, each organism with stored memories replays every `D` ticks. A starting trace index is derived from seed, tick, and organism ID. Replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue.
+When dreaming and trace storage are enabled, each organism with stored memories replays every `D` ticks. A starting trace index is derived from seed, tick, and organism ID. Replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue. A trace index is visited at most once per session.
 
 If `d_max` is the recursion-depth bound and `B` is the per-organism replay-node budget, each replay satisfies
 
@@ -96,7 +96,8 @@ The archive reports:
 - **Final population:** living founders plus descendants.
 - **Food per initial agent** and **threat events per initial agent:** cumulative counters normalized by initial population.
 - **Mean energy** and **mean memory count among survivors:** conditional on survival.
-- **Behavioral diversity:** number of distinct four-trait genome bins among living organisms.
+- **Genome trait bins:** number of distinct four-trait genome bins among living organisms. This is not behavioral diversity.
+- **Extinction tick:** first tick at which all organisms are dead, or null when not observed. After extinction, food regrowth and zero-population telemetry continue.
 - **Replay, recursion, exchange, and shared-scene counts:** mechanism outputs and computational-work indicators.
 - **Deterministic work units:** ticks multiplied by initial population, plus recorded replay nodes, exchange copies, and shared fragments. This is an operation proxy, not an instruction count.
 - **Runtime:** wall-clock microseconds for profiling only; it varies with the host.
@@ -106,5 +107,7 @@ A recurring code is one whose replay counter reaches three. This is a software t
 ## Reproducibility boundary
 
 Random streams use the named SplitMix64 implementation and stable semantic keys. Agent choice is parallel and indexed; state mutation is serialized in stable vector order. Archives record model and RNG versions, config, seeds, telemetry, and terminal states. Shared-dream history is part of the serialized simulation state.
+
+Equilibrium changes model semantics. New archives identify `oneiric-model-equilibrium-1` and schema 3; v0.3.0 checkpoints are rejected by this model instead of silently continuing under new rules. Preserve the previous executable for historical replication.
 
 The implementation uses `f32` arithmetic. It targets repeatability for the same model and compatible Rust floating-point runtime, not bit identity across all CPU architectures, compiler optimizations, or graphics drivers. GPU rendering is observational and does not participate in random-number generation or ecological state updates.

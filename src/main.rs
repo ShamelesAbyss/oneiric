@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
             for arm in &first.arms {
                 let o = &arm.outcome;
                 println!(
-                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} shared-scenes={} diversity={} work={} runtime={}us",
+                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} shared-scenes={} genome-bins={} work={} runtime={}us",
                     arm.code,
                     o.population_final,
                     o.survival_fraction,
@@ -100,7 +100,7 @@ fn main() -> anyhow::Result<()> {
                     o.dream_nodes,
                     o.transferred_memories,
                     o.shared_dream_sessions,
-                    o.behavioral_diversity,
+                    o.genome_trait_bins,
                     o.deterministic_work_units,
                     o.runtime_micros
                 );

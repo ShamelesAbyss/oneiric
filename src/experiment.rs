@@ -11,7 +11,8 @@ pub struct Outcome {
     pub mean_energy_survivors: f32,
     pub food_per_initial_agent: f32,
     pub threat_events_per_initial_agent: f32,
-    pub behavioral_diversity: usize,
+    pub genome_trait_bins: usize,
+    pub extinction_tick: Option<u64>,
     pub mean_memory_count_survivors: f32,
     pub dream_sessions: u64,
     pub dream_nodes: u64,
@@ -91,7 +92,7 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
         });
     }
     config.seed = base_seed;
-    Ok(ExperimentArchive { schema_version: 2, model_version: crate::MODEL_VERSION.to_owned(),
+    Ok(ExperimentArchive { schema_version: 3, model_version: crate::MODEL_VERSION.to_owned(),
         rng_version: crate::RNG_VERSION.to_owned(), config, replicates: all,
         scientific_note: "Outcomes describe this programmed simulation only. No empirical or consciousness claim is implied.".to_owned() })
 }
@@ -148,7 +149,8 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         mean_energy_survivors: mean_energy,
         food_per_initial_agent: sim.stats.food_units as f32 / n,
         threat_events_per_initial_agent: sim.stats.threat_events as f32 / n,
-        behavioral_diversity: diversity.len(),
+        genome_trait_bins: diversity.len(),
+        extinction_tick: sim.stats.extinction_tick,
         mean_memory_count_survivors: mean_memories,
         dream_sessions: sim.stats.dream_sessions,
         dream_nodes: sim.stats.dream_nodes,
@@ -267,7 +269,7 @@ mod tests {
         };
         let a = run_factorial(cfg.clone(), 1).unwrap();
         let b = run_factorial(cfg, 1).unwrap();
-        assert_eq!(a.schema_version, 2);
+        assert_eq!(a.schema_version, 3);
         assert_eq!(a.replicates[0].arms.len(), 32);
         for (aa, bb) in a.replicates[0].arms.iter().zip(&b.replicates[0].arms) {
             assert_eq!(aa.code, bb.code);
