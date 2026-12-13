@@ -150,6 +150,13 @@ pub fn save_chorus_sensitivity(
     write_json(path.as_ref(), archive, STUDY_BYTES, false)
 }
 
+pub fn save_chorus_ridge(
+    path: impl AsRef<Path>,
+    archive: &crate::chorus_ridge::Archive,
+) -> anyhow::Result<()> {
+    write_json(path.as_ref(), archive, STUDY_BYTES, false)
+}
+
 pub fn read_study_bytes(path: impl AsRef<Path>) -> anyhow::Result<Vec<u8>> {
     let file = File::open(path)?;
     let metadata = file.metadata()?;

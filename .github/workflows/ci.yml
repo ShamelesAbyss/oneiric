@@ -44,3 +44,15 @@ jobs:
           name: chorus-layouts-${{ matrix.os }}
           path: chorus-layouts-44041.json
           if-no-files-found: error
+      - name: Reproduce the independent ridge archive
+        shell: bash
+        run: |
+          cargo run --release --locked -- chorus-ridge --output ridge-confirmation.json
+          cargo run --release --locked -- audit-chorus-ridge --input ridge-confirmation.json
+          printf '%s  %s\n' 4761ddbff353d55770f877e7450fa5f39b47d2e92187ce47d4725340dd526f91 ridge-confirmation.json | sha256sum --check
+      - name: Retain independent ridge evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: chorus-ridge-${{ matrix.os }}
+          path: ridge-confirmation.json
+          if-no-files-found: error

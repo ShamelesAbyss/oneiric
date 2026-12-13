@@ -99,6 +99,16 @@ enum Command {
         #[arg(long)]
         input: PathBuf,
     },
+    /// Test the fixed fresh-seed bank-minus-ridge directional prediction.
+    ChorusRidge {
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Re-run the fixed ridge experiment and require identical archive bytes.
+    AuditChorusRidge {
+        #[arg(long)]
+        input: PathBuf,
+    },
     /// Audit a paired study archive without changing it.
     AuditStudy {
         #[arg(long)]
@@ -316,6 +326,31 @@ fn main() -> anyhow::Result<()> {
             let bytes = persistence::read_study_bytes(&input).context("read layout archive")?;
             oneiric::chorus_sensitivity::replay(&bytes)?;
             println!("Independent layout replay matched byte-for-byte.");
+            Ok(())
+        }
+        Some(Command::ChorusRidge { output }) => {
+            let archive = oneiric::chorus_ridge::run()?;
+            persistence::save_chorus_ridge(&output, &archive)
+                .context("save ridge confirmation archive")?;
+            println!(
+                "Bank minus ridge: mean {:+.6}; {} positive, {} negative, {} ties; one-sided sign p = {:.6}",
+                archive.mean_bank_minus_ridge,
+                archive.positive,
+                archive.negative,
+                archive.ties,
+                archive.one_sided_exact_sign_p
+            );
+            println!(
+                "Saved {} fresh seed blocks to {}",
+                archive.blocks.len(),
+                output.display()
+            );
+            Ok(())
+        }
+        Some(Command::AuditChorusRidge { input }) => {
+            let bytes = persistence::read_study_bytes(&input).context("read ridge archive")?;
+            oneiric::chorus_ridge::replay(&bytes)?;
+            println!("Independent ridge replay matched byte-for-byte.");
             Ok(())
         }
         Some(Command::AuditStudy { input, replay }) => {

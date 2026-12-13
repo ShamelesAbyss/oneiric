@@ -422,7 +422,7 @@ fn run_impl(
     let mut blocks = Vec::with_capacity(count.into());
     let mut probes = Vec::new();
     for i in 0..u64::from(count) {
-        let pair_seed = seed.wrapping_add((i * 4096).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let pair_seed = block_seed(seed, i);
         let mut layout = BTreeMap::new();
         blocks.push(block(pair_seed, collect_layouts.then_some(&mut layout))?);
         if collect_layouts {
@@ -441,6 +441,10 @@ fn run_impl(
         },
         probes,
     ))
+}
+
+pub(crate) fn block_seed(seed: u64, i: u64) -> u64 {
+    seed.wrapping_add((i * 4096).wrapping_mul(0x9e37_79b9_7f4a_7c15))
 }
 
 #[cfg(test)]
