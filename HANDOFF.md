@@ -4,7 +4,7 @@ Updated: 2026-12-13
 
 ## Repository and standing workflow
 
-Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Remote `origin` targets this repository. Original branding commits and files under `docs/brand/` remain preserved. The stable remote checkpoint is commit `7aca5be`, tagged `v0.1.0`.
+Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Remote `origin` targets this repository. Original branding commits and files under `docs/brand/` remain preserved. The stable remote source checkpoint is commit `c05f305`; the earlier binary release is tagged `v0.1.0`.
 
 The user requests frequent verified pushes and a handoff at each stable point. Keep changes inside ONEIRIC and do not commit credentials. Observe at least five minutes between build/check operations and wait at least five minutes after the last local build/check before a CI-triggering push. Inspect hosted CI before reporting success.
 
@@ -25,13 +25,13 @@ The uncommitted source package/model version is `0.2.0`. It adds deterministic s
 
 The observatory adds a shared-session view and deterministic food-linked flecks. Flecks derive from actual food state and count toward the draw budget. They are renderer samples, not simulated resources. README, model equations, experimental protocol, architecture notes and diagram, CLI descriptions, and tests have been updated. The README links directly to the verified v0.1.0 packages and checksum files.
 
-`cargo fmt --all` completed. After limiting the shared-session timeline to 16 entries, `cargo test --all-targets --locked` passed all 15 tests and `cargo clippy --all-targets --locked -- -D warnings` passed. The four-seed reproducibility benchmark emitted the same fingerprints as before that display-only adjustment. `cargo fmt --all -- --check` passed; final whitespace review is pending. Hosted CI, feature commit, and a v0.2.0 release remain pending. The desktop GUI has not been visually launched in a desktop session.
+`cargo fmt --all` completed. After limiting the shared-session timeline to 16 entries, `cargo test --all-targets --locked` passed all 15 tests and `cargo clippy --all-targets --locked -- -D warnings` passed. The four-seed reproducibility benchmark emitted the same fingerprints as before that display-only adjustment. `cargo fmt --all -- --check` and `git diff --check` passed. Commit `c05f305` is pushed. Hosted CI run [49095076955](https://github.com/ShamelesAbyss/oneiric/actions/runs/49095076955) completed successfully on `ubuntu-22.04` and `windows-latest`, including formatting, all-target tests, strict Clippy, and release builds. A v0.2.0 package release remains pending. The desktop GUI has not been visually launched in a desktop session.
 
 ## Next steps
 
-1. Finish the whitespace and scope review. Commit and push the checkpoint only after five minutes have elapsed since the last local build/check.
-2. Inspect the resulting GitHub Actions run on Ubuntu and Windows. Record the actual run URL and result here. If a build fails, document the failure and wait five minutes before retrying.
-3. Keep release `v0.1.0` intact. Consider `v0.2.0` only after the new checkpoint passes hosted CI and the required cooldown before release.
+1. Update and push this handoff after the required five-minute interval from the last CI status check. Inspect the resulting Actions run before reporting it complete.
+2. Keep release `v0.1.0` intact. The shared-dream source has passed hosted CI; after the required five-minute cooldown, tag `v0.2.0` to build and publish updated Linux and Windows packages with SHA-256 sidecars.
+3. Verify both v0.2.0 assets and sidecars from the actual release workflow. If any build fails, document the failing job and wait five minutes before retrying.
 
 ## Interpretation and implementation boundaries
 

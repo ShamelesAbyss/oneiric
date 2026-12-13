@@ -144,7 +144,7 @@ GitHub Actions verifies Linux and Windows builds. Release tags build a Windows x
 - [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-linux-x64.tar.gz) · [SHA-256](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-linux-x64.tar.gz.sha256)
 - [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-windows-x64.zip) · [SHA-256](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-windows-x64.zip.sha256)
 
-The current shared-dream source changes are a later, unverified checkpoint and are not included in that release.
+The shared-dream source checkpoint is on `main` at commit `c05f305`. Its [Ubuntu and Windows CI run](https://github.com/ShamelesAbyss/oneiric/actions/runs/49095076955) passed. The v0.1.0 packages above do not include this source update; a v0.2.0 binary release is pending.
 
 ## Project files
 
