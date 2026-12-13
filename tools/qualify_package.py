@@ -117,8 +117,8 @@ def native_smoke(binary, root, system, screenshot):
                     proc.terminate()
                     proc.wait(timeout=8)
     else:
-        # This is an observation, not a claim that an unattended runner can
-        # provide interactive graphics. A launch/failure is explicitly reported.
+        # Verify launch and a live window separately from CLI qualification.
+        # This does not test physical GPU performance or mouse interactions.
         script = """
 $ErrorActionPreference='Stop'
 $out=Join-Path $env:ONEIRIC_SMOKE "gui-stdout.log"
@@ -130,7 +130,10 @@ try {
     $p.Refresh()
     if($p.HasExited){ Write-Output "exited:$($p.ExitCode)"; exit 0 }
     if($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -like 'ONEIRIC*'){
-      Write-Output "native_window_observed"; exit 0
+      Start-Sleep -Seconds 2
+      $p.Refresh()
+      if ($p.HasExited) { Write-Output "exited:$($p.ExitCode)"; exit 0 }
+      if ($p.MainWindowHandle -ne 0) { Write-Output "native_window_observed"; exit 0 }
     }
   }
   Write-Output "no_window"
@@ -199,6 +202,7 @@ def main():
     p.add_argument("--version", default="0.4.0")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--require-linux-desktop", action="store_true")
+    p.add_argument("--require-windows-desktop", action="store_true")
     args = p.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
         raise ValueError("expected an exact source SHA")
@@ -247,6 +251,8 @@ def main():
         verification = verify_extracted(extracted, args.version, tmp, True, args.platform, capture)
         if args.require_linux_desktop and (win or verification["desktop"]["status"] != "native_window_observed"):
             raise RuntimeError("Linux desktop startup did not qualify")
+        if args.require_windows_desktop and (not win or verification["desktop"]["status"] != "native_window_observed"):
+            raise RuntimeError("Windows desktop startup did not qualify")
         artifacts = [archive]
         if win:
             standalone = out / (stem + ".exe")

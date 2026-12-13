@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'work/awakening' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'work/awakening' || github.head_ref == 'work/windows-graphics') && github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
@@ -56,7 +56,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          python tools/qualify_package.py --binary target/${{ matrix.target }}/release/oneiric.exe --platform windows-x64 --source-sha "$env:ONEIRIC_SOURCE" --out dist
+          python tools/qualify_package.py --binary target/${{ matrix.target }}/release/oneiric.exe --platform windows-x64 --source-sha "$env:ONEIRIC_SOURCE" --out dist --require-windows-desktop
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
