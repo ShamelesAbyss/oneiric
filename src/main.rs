@@ -111,6 +111,12 @@ enum Command {
         /// Write an offline comparison chart only after a successful audit.
         #[arg(long)]
         svg: Option<PathBuf>,
+        /// Export one CSV row per independent seed block.
+        #[arg(long)]
+        seed_csv: Option<PathBuf>,
+        /// Export paired roster diagnostics, not independent replicate observations.
+        #[arg(long)]
+        roster_csv: Option<PathBuf>,
     },
     /// Audit a paired study archive without changing it.
     AuditStudy {
@@ -350,20 +356,33 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Some(Command::AuditChorusRidge { input, svg }) => {
+        Some(Command::AuditChorusRidge {
+            input,
+            svg,
+            seed_csv,
+            roster_csv,
+        }) => {
             let bytes = persistence::read_study_bytes(&input).context("read ridge archive")?;
-            if let Some(path) = svg {
-                let chart = oneiric::chorus_ridge::replay_svg(&bytes)?;
+            let verified = oneiric::chorus_ridge::audit(&bytes)?;
+            let write = |path: PathBuf, data: String| -> anyhow::Result<()> {
                 let mut file = std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&path)
-                    .context("create a new ridge chart without overwriting")?;
+                    .with_context(|| format!("create {} without overwriting", path.display()))?;
                 use std::io::Write;
-                file.write_all(chart.as_bytes())?;
-                println!("Saved audited chart to {}", path.display());
-            } else {
-                oneiric::chorus_ridge::replay(&bytes)?;
+                file.write_all(data.as_bytes())?;
+                println!("Saved audited output to {}", path.display());
+                Ok(())
+            };
+            if let Some(path) = svg {
+                write(path, verified.svg())?;
+            }
+            if let Some(path) = seed_csv {
+                write(path, verified.seed_csv())?;
+            }
+            if let Some(path) = roster_csv {
+                write(path, verified.roster_csv())?;
             }
             println!("Independent ridge replay matched byte-for-byte.");
             Ok(())

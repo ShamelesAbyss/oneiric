@@ -31,3 +31,12 @@ cargo run --locked -- audit-chorus-ridge --input ridge-confirmation.json --svg n
 ```
 
 The chart command refuses to overwrite an existing file and never draws data from a changed archive that fails the exact replay.
+
+## Inspect the paired observations
+
+```sh
+cargo run --locked -- audit-chorus-ridge --input ridge-confirmation.json \
+  --seed-csv ridge-seeds.csv --roster-csv ridge-rosters.csv
+```
+
+The same exact replay gates both CSVs. **Use the seed table for inference.** It contains one row per independent seed block, with the within-block shared-minus-partitioned effect in each layout and their matched difference. The roster table traces those estimates to paired utilities, harvests, contests, decision budgets and frozen-control checks. Its rows are nested within seeds and must not be counted as independent observations. Hex identifiers preserve all 64 bits; import the identifier columns as text. These exports are deterministic and never overwrite existing files.

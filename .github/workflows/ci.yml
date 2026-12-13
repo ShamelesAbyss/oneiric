@@ -56,9 +56,18 @@ jobs:
           name: chorus-ridge-${{ matrix.os }}
           path: ridge-confirmation.json
           if-no-files-found: error
-      - name: Verify the checked-in ridge chart from canonical evidence
+      - name: Verify the ridge chart and paired CSVs from canonical evidence
         shell: bash
         run: |
-          cargo run --release --locked -- audit-chorus-ridge --input ridge-confirmation.json --svg generated-ridge.svg
+          cargo run --release --locked -- audit-chorus-ridge --input ridge-confirmation.json --svg generated-ridge.svg --seed-csv ridge-seeds.csv --roster-csv ridge-rosters.csv
           git show HEAD:docs/research/ridge-locked-observatory.svg > expected-ridge.svg
           cmp expected-ridge.svg generated-ridge.svg
+          printf '%s  %s\n' a689d3553c493307b2a1b6aaff62e13d1a613cdb3b4ae03a43df3a21aa4f1082 ridge-seeds.csv 1bfb81fbc9c413e1c48c4fd5f710f1e4c767c5e7604a4cc91221943ca11cd642 ridge-rosters.csv | sha256sum --check
+      - name: Retain the replay-verified paired tables
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-tables-${{ matrix.os }}
+          path: |
+            ridge-seeds.csv
+            ridge-rosters.csv
+          if-no-files-found: error

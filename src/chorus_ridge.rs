@@ -118,7 +118,22 @@ pub fn run() -> anyhow::Result<Archive> {
     })
 }
 
-fn verified_replay(bytes: &[u8]) -> anyhow::Result<Archive> {
+pub struct VerifiedArchive(Archive);
+
+impl VerifiedArchive {
+    pub fn svg(&self) -> String {
+        crate::ridge_observatory::svg(&self.0)
+    }
+    pub fn seed_csv(&self) -> String {
+        crate::ridge_ledger::seeds(&self.0)
+    }
+    pub fn roster_csv(&self) -> String {
+        crate::ridge_ledger::rosters(&self.0)
+    }
+}
+
+/// Regenerate the canonical evidence before exposing any values for export.
+pub fn audit(bytes: &[u8]) -> anyhow::Result<VerifiedArchive> {
     let archive: Archive = serde_json::from_slice(bytes)?;
     ensure!(archive.protocol == PROTOCOL, "incorrect ridge protocol");
     let reproduced = run()?;
@@ -126,15 +141,15 @@ fn verified_replay(bytes: &[u8]) -> anyhow::Result<Archive> {
         serde_json::to_vec_pretty(&reproduced)? == bytes,
         "ridge replay differs"
     );
-    Ok(reproduced)
+    Ok(VerifiedArchive(reproduced))
 }
 
 pub fn replay(bytes: &[u8]) -> anyhow::Result<()> {
-    verified_replay(bytes).map(|_| ())
+    audit(bytes).map(|_| ())
 }
 
 pub fn replay_svg(bytes: &[u8]) -> anyhow::Result<String> {
-    Ok(crate::ridge_observatory::svg(&verified_replay(bytes)?))
+    Ok(audit(bytes)?.svg())
 }
 
 #[cfg(test)]
