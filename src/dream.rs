@@ -19,11 +19,8 @@ pub fn replay(
     treatment: Treatment,
     stats: &mut SimStats,
 ) -> DreamReport {
-    if !treatment.dreams
-        || !treatment.trace_storage
-        || org.memories.is_empty()
-        || config.dream_node_budget == 0
-    {
+    let active = treatment.active();
+    if !active.solo_replay || org.memories.is_empty() || config.dream_node_budget == 0 {
         return DreamReport::default();
     }
     stats.dream_sessions += 1;
@@ -72,7 +69,7 @@ pub fn replay(
 
         // A threat trace rehearses its recorded action's risk cost; a resource trace replays its
         // recorded reward proxy. These bounded Q-value changes are the explicit waking influence.
-        if treatment.learning {
+        if active.solo_replay_updates {
             let q = &mut org.q_values[memory.action.min(4) as usize];
             let delta = if memory.cue == crate::model::Cue::Threat {
                 -0.08 * memory.salience.max(0.0)

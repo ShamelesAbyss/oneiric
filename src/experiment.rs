@@ -34,6 +34,7 @@ pub struct Outcome {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ArmResult {
     pub treatment: Treatment,
+    pub active_mechanisms: crate::model::ActiveMechanisms,
     pub code: String,
     pub outcome: Outcome,
     pub telemetry: Vec<crate::model::TelemetryPoint>,
@@ -79,6 +80,7 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
             let outcome = summarize(&sim, runtime_micros);
             arms.push(ArmResult {
                 treatment,
+                active_mechanisms: treatment.active(),
                 code: treatment.code().to_owned(),
                 outcome,
                 telemetry: sim.telemetry.clone(),
@@ -169,6 +171,24 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
 mod tests {
     use super::*;
     use crate::model::FACTORIAL_ARMS;
+
+    #[test]
+    fn nominal_arms_have_fourteen_distinct_activation_profiles() {
+        let profiles: BTreeSet<_> = FACTORIAL_ARMS.iter().map(|t| t.active()).collect();
+        assert_eq!(profiles.len(), 14);
+        for t in FACTORIAL_ARMS {
+            let a = t.active();
+            assert_eq!(a.reward_learning, t.learning);
+            assert_eq!(a.trace_recall, t.learning && t.trace_storage);
+            if !t.trace_storage {
+                assert!(!a.waking_exchange && !a.solo_replay && !a.solo_replay_updates);
+                assert!(!a.shared_scene && !a.shared_scene_updates);
+            }
+            if !t.learning {
+                assert!(!a.solo_replay_updates && !a.shared_scene_updates);
+            }
+        }
+    }
 
     #[test]
     fn factorial_has_all_thirty_two_unique_mechanism_combinations() {

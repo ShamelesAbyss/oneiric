@@ -199,7 +199,9 @@ impl Simulation {
         if self.population.is_empty() {
             self.stats.extinction_tick = Some(self.tick);
         }
-        if self.treatment.dreams && self.tick.is_multiple_of(self.config.dream_interval.max(1)) {
+        if self.treatment.active().solo_replay
+            && self.tick.is_multiple_of(self.config.dream_interval.max(1))
+        {
             for org in &mut self.population {
                 let report = dream::replay(
                     org,
@@ -235,7 +237,7 @@ impl Simulation {
                 self.shared_dream_history.drain(0..excess);
             }
         }
-        if self.treatment.exchange
+        if self.treatment.active().waking_exchange
             && self
                 .tick
                 .is_multiple_of(self.config.exchange_interval.max(1))
@@ -489,12 +491,12 @@ fn decide(
         if action != 0 {
             score -= 0.045;
         }
-        if treatment.learning {
+        if treatment.active().reward_learning {
             score += org.q_values[action] * 0.35;
-            if treatment.trace_storage {
-                let recalled = memory::recall(org, cue, tick);
-                score += recalled.action_bias[action] * 0.08;
-            }
+        }
+        if treatment.active().trace_recall {
+            let recalled = memory::recall(org, cue, tick);
+            score += recalled.action_bias[action] * 0.08;
         }
         score += (rng.unit_f32() - 0.5) * org.genome.exploration * 0.3;
         if score > best_score {

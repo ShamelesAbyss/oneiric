@@ -122,7 +122,35 @@ fn default_trace_storage() -> bool {
     true
 }
 
+/// Mechanisms eligible to execute; actual use still depends on memories, contacts and timing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct ActiveMechanisms {
+    pub trace_storage: bool,
+    pub reward_learning: bool,
+    pub trace_recall: bool,
+    pub waking_exchange: bool,
+    pub solo_replay: bool,
+    pub solo_replay_updates: bool,
+    pub shared_scene: bool,
+    pub shared_scene_updates: bool,
+}
+
 impl Treatment {
+    pub const fn active(self) -> ActiveMechanisms {
+        let solo_replay = self.trace_storage && self.dreams;
+        let shared_scene = solo_replay && self.shared_dreams;
+        ActiveMechanisms {
+            trace_storage: self.trace_storage,
+            reward_learning: self.learning,
+            trace_recall: self.trace_storage && self.learning,
+            waking_exchange: self.trace_storage && self.exchange,
+            solo_replay,
+            solo_replay_updates: solo_replay && self.learning,
+            shared_scene,
+            shared_scene_updates: shared_scene && self.learning,
+        }
+    }
+
     pub fn code(self) -> &'static str {
         let existing_code = match (
             self.dreams,

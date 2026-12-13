@@ -11,7 +11,10 @@ MIT license, and artwork are not being rewritten.
 The public release was stable. Both archive downloads and their sidecars matched
 the GitHub asset digests and each other. The Linux archive contains an x86-64
 ELF, used below; the Windows archive contains an x86-64 PE executable. PE
-inspection is not a Windows launch test.
+inspection is not a Windows launch test. The released Linux WGPU observatory also opened a native
+1600×1020 window under Xvfb with Mesa lavapipe. A captured frame showed the
+interactive observatory; this is a software-rendered startup smoke test, not
+a physical-GPU performance measurement.
 
 | Public v0.3.0 archive | SHA-256 |
 | --- | --- |

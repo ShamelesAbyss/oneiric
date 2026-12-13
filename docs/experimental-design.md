@@ -58,3 +58,14 @@ Before interpreting a performance difference as a causal effect, extend the prot
 6. Vary recursion depth and node budget independently while holding total replay work fixed.
 7. Estimate shared-scene effects only among arms with both dreaming and trace storage enabled.
 8. Make claims only about named metrics, tested seeds, and coded model conditions.
+
+## Nominal arms and activation profiles
+
+Equilibrium archives record both the original treatment code and
+`active_mechanisms`, the executable profile after documented prerequisites.
+The 32 nominal arms have 14 distinct eligibility profiles. That is a design
+count, not a measured count of distinct behaviors. Enablement does not mean
+a mechanism fired in a particular world: use the event counters for that.
+Reward learning, recall, solo replay updates and shared-scene updates are
+reported separately, but still share a nominal learning toggle; their
+independent causal effects are not identified by this design.

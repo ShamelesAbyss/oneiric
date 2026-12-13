@@ -17,11 +17,8 @@ pub fn compose(
     config: &RunConfig,
     treatment: Treatment,
 ) -> Vec<SharedDreamSession> {
-    if !treatment.dreams
-        || !treatment.shared_dreams
-        || !treatment.trace_storage
-        || config.dream_node_budget == 0
-    {
+    let active = treatment.active();
+    if !active.shared_scene || config.dream_node_budget == 0 {
         return Vec::new();
     }
 
@@ -140,7 +137,7 @@ pub fn compose(
             nearby_by_cell[cell].remove(&organism.id);
         }
 
-        if treatment.learning {
+        if active.shared_scene_updates {
             for &idx in &members {
                 for fragment in &fragments {
                     let q = &mut population[idx].q_values[fragment.action.min(4) as usize];
@@ -159,7 +156,7 @@ pub fn compose(
             tick,
             participant_ids,
             fragments,
-            learning_applied: treatment.learning,
+            learning_applied: active.shared_scene_updates,
         });
     }
     sessions
