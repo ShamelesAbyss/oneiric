@@ -24,13 +24,13 @@ Updated: 2026-12-13
 - `cargo test --all-targets --locked` passed: 11 tests, including cross-thread-count serialized-state equivalence and checkpoint/resume equivalence. The fixed-seed benchmark ran four seeds; runtime values are diagnostics, not scientific outcomes.
 - `cargo clippy --all-targets --locked -- -D warnings` passed.
 - The app and UI compile, but the GUI has not been visually launched in a desktop session in this environment.
-- The implementation is committed locally as `592b077`. Its first push was rejected as non-fast-forward because the remote had the earlier branding-only history. The unrelated-history merge is in progress, the current README has been selected and will link the preserved brand guide, and the original brand assets are staged for retention. GitHub Actions has not run yet.
+- Implementation commit `592b077` and the four earlier branding commits are preserved on public `main` by merge commit `e7e73a7`. Hosted CI run [49088975214](https://github.com/ShamelesAbyss/oneiric/actions/runs/49088975214) completed successfully on Ubuntu 22.04 and Windows: formatting, all-target tests, Clippy with warnings denied, and release builds all passed. GitHub emitted a non-failing Node.js 20 deprecation warning for `actions/checkout@v4`.
 
 ## Next agent actions
 
-Finish staging the resolved README, this handoff, and retained `docs/brand/` files; complete the merge commit and push `main`. A five-minute cooldown after the last successful local build has elapsed. Inspect the actual Linux and Windows Actions results; if CI fails, document the failure and wait five minutes before the next build/retry. Before tagging a release, confirm both x64 packages and SHA-256 sidecars were produced and verify the checksums; the local machine is ARM64 Linux.
+The current local handoff commit records the successful CI checkpoint; push it only after the five-minute interval following the hosted build. Inspect the resulting Actions run before proceeding. After that CI is green and the next five-minute interval has elapsed, tag `v0.1.0` to trigger the native release workflow. Verify both x64 package artifacts and their SHA-256 sidecars from the actual release run; the local machine is ARM64 Linux. If any build fails, record the failing job and wait five minutes before the next build or retry.
 
-After the first hosted checkpoint is green, implement an explicit shared dream environment linking group fragments (separate from local memory exchange), plus procedural visual flecks tied only to actual world state. Add tests, update the docs/handoff, verify the build, and push another stable checkpoint. Future research controls include compute-matched neutral replay, no-memory and yoked-transfer arms, held-out hazards, multiple seeds with per-seed distributions, and richer event logs.
+After binary packaging is verified, implement an explicit shared dream environment linking group fragments (separate from local memory exchange), plus procedural visual flecks tied only to actual world state. Add tests, update docs/handoff, verify the build, and push another stable checkpoint. Future research controls include compute-matched neutral replay, no-memory and yoked-transfer arms, held-out hazards, multiple seeds with per-seed distributions, and richer event logs.
 
 ## Interpretation and implementation boundaries
 
