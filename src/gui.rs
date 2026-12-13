@@ -39,6 +39,10 @@ struct SoloView<'a> {
 }
 
 pub fn launch() -> anyhow::Result<()> {
+    launch_with_ridge(None)
+}
+
+pub fn launch_with_ridge(ridge: Option<std::path::PathBuf>) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1600.0, 1020.0])
@@ -49,7 +53,16 @@ pub fn launch() -> anyhow::Result<()> {
     eframe::run_native(
         "ONEIRIC · Artificial Dream Architecture",
         options,
-        Box::new(|cc| Ok(Box::new(OneiricApp::new(cc)?))),
+        Box::new(move |cc| {
+            let mut app = OneiricApp::new(cc)?;
+            if let Some(path) = ridge {
+                app.ridge_path = path.to_string_lossy().into_owned();
+                app.ridge_open = true;
+                app.ridge_startup = true;
+                app.start_ridge_replay(path);
+            }
+            Ok(Box::new(app))
+        }),
     )?;
     Ok(())
 }
@@ -90,6 +103,7 @@ struct OneiricApp {
     experiment: Option<ExperimentArchive>,
     experiment_status: String,
     ridge_open: bool,
+    ridge_startup: bool,
     ridge_path: String,
     ridge_job: Option<crate::ridge_desk::Job>,
     ridge_result: Option<crate::ridge_desk::Report>,
@@ -149,6 +163,7 @@ impl OneiricApp {
             experiment: None,
             experiment_status: "No factorial run loaded".to_owned(),
             ridge_open: false,
+            ridge_startup: false,
             ridge_path: "ridge-confirmation.json".to_owned(),
             ridge_job: None,
             ridge_result: None,
@@ -461,11 +476,30 @@ impl OneiricApp {
         });
     }
 
+    fn start_ridge_replay(&mut self, path: std::path::PathBuf) {
+        self.ridge_result = None;
+        match crate::ridge_desk::start(path) {
+            Ok(job) => {
+                self.ridge_job = Some(job);
+                self.ridge_status = "Replaying 16 fixed seed blocks…".into();
+            }
+            Err(e) => self.ridge_status = format!("Not verified: {e:#}"),
+        }
+    }
+
     fn ridge_evidence(&mut self, ctx: &egui::Context) {
         if let Some(job) = &self.ridge_job {
             match job.try_recv() {
                 Ok(result) => {
                     self.ridge_job = None;
+                    if self.ridge_startup {
+                        let title = if result.is_ok() {
+                            "ONEIRIC | Ridge Evidence verified"
+                        } else {
+                            "ONEIRIC | Ridge Evidence not verified"
+                        };
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+                    }
                     match result {
                         Ok(report) => {
                             self.ridge_result = Some(report);
@@ -497,17 +531,13 @@ impl OneiricApp {
                     if ui.add_enabled(ready, egui::TextEdit::singleline(&mut self.ridge_path).desired_width(335.0)).changed() {
                         self.ridge_result = None;
                         self.ridge_status = "Choose Replay and verify.".into();
+                        if self.ridge_startup {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Title("ONEIRIC | Ridge Evidence awaiting replay".into()));
+                        }
                     }
                     if ui.add_enabled(ready && !self.ridge_path.trim().is_empty(), egui::Button::new("Replay and verify")).clicked() {
-                        self.ridge_result = None;
-                        match crate::ridge_desk::start(self.ridge_path.trim().into()) {
-                            Ok(job) => {
-                                self.ridge_job = Some(job);
-                                self.ridge_status = "Replaying 16 fixed seed blocks…".into();
-                                ctx.request_repaint_after(Duration::from_millis(60));
-                            }
-                            Err(e) => self.ridge_status = format!("Not verified: {e:#}"),
-                        }
+                        self.start_ridge_replay(self.ridge_path.trim().into());
+                        ctx.request_repaint_after(Duration::from_millis(60));
                     }
                     if !ready { ui.spinner(); }
                 });

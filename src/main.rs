@@ -118,6 +118,11 @@ enum Command {
         #[arg(long)]
         roster_csv: Option<PathBuf>,
     },
+    /// Open the desktop with its read-only Ridge Evidence panel and replay an archive.
+    OpenRidgeDesk {
+        #[arg(long)]
+        input: PathBuf,
+    },
     /// Exercise the native Ridge Evidence desk worker without opening a window.
     RidgeDeskCheck {
         #[arg(long)]
@@ -392,6 +397,7 @@ fn main() -> anyhow::Result<()> {
             println!("Independent ridge replay matched byte-for-byte.");
             Ok(())
         }
+        Some(Command::OpenRidgeDesk { input }) => oneiric::gui::launch_with_ridge(Some(input)),
         Some(Command::RidgeDeskCheck { input }) => {
             let report = oneiric::ridge_desk::start(input)?
                 .recv_timeout(std::time::Duration::from_secs(30))

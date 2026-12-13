@@ -76,3 +76,15 @@ jobs:
         run: |
           cargo run --release --locked -- ridge-desk-check --input ridge-confirmation.json > ridge-desk-report.json
           python -c "import json; x=json.load(open('ridge-desk-report.json')); assert len(x['blocks']) == 16 and (x['paired_rosters'],x['positive'],x['negative'],x['ties']) == (433,8,8,0); assert x['one_sided_exact_sign_p'] == 0.5981903076171875"
+      - name: Capture real native Ridge Evidence view on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y libxkbcommon-x11-0 xvfb xauth x11-utils mesa-vulkan-drivers imagemagick
+          xvfb-run -a -s '-screen 0 1680x1080x24' python3 tools/capture_ridge_desk.py target/release/oneiric ridge-confirmation.json ridge-native.png
+      - name: Retain the actual desktop capture
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridge-evidence-native-linux
+          path: ridge-native.png
+          if-no-files-found: error

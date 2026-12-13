@@ -46,3 +46,11 @@ The same exact replay gates both CSVs. **Use the seed table for inference.** It 
 Open **Ridge Evidence…** in the desktop experiment controls, enter the local path to `ridge-confirmation.json`, and choose **Replay and verify**. A single background job replays the exact archive. It cannot write to the archive or change the live world. Only a successful audit reveals the seed-level table; editing the path clears the prior report.
 
 The `ridge-desk-check` command exercises the same worker without opening a window. It is used by CI, not a replacement for testing the desktop layout.
+
+You can also open the observatory directly at a local archive:
+
+```sh
+cargo run --locked -- open-ridge-desk --input ridge-confirmation.json
+```
+
+The Linux native capture check starts this actual application window and waits for its verified replay status before capturing it on an X11 screen. This checks the rendered panel, not physical GPU performance or mouse interaction. Windows CI retains the exact native worker replay test.
