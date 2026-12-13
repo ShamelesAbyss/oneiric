@@ -66,6 +66,16 @@ enum Command {
         #[arg(long, default_value = "oneiric_study.json")]
         output: PathBuf,
     },
+    /// Check a Yoked Chorus archive and optionally create an offline SVG.
+    AuditChorus {
+        #[arg(long)]
+        input: PathBuf,
+        /// Independently rerun the study and compare canonical archive bytes.
+        #[arg(long)]
+        replay: bool,
+        #[arg(long)]
+        svg: Option<PathBuf>,
+    },
     /// Compare shared dream habitats with partitioned rooms and direct exchange.
     Chorus {
         #[arg(long, default_value_t = 44_041)]
@@ -207,6 +217,44 @@ fn main() -> anyhow::Result<()> {
                 );
             }
             println!("Saved deterministic study: {}", output.display());
+            Ok(())
+        }
+        Some(Command::AuditChorus { input, replay, svg }) => {
+            let bytes = persistence::read_study_bytes(&input).context("read chorus archive")?;
+            let archive: oneiric::chorus::Archive =
+                serde_json::from_slice(&bytes).context("parse chorus archive")?;
+            let verified = oneiric::chorus_observatory::audit(&archive)?;
+            if replay {
+                let reproduced = oneiric::chorus::run(archive.seed, verified.seed_blocks as u8)?;
+                anyhow::ensure!(
+                    serde_json::to_vec_pretty(&reproduced)? == bytes,
+                    "independent replay did not reproduce the canonical chorus archive bytes"
+                );
+            }
+            if let Some(path) = svg {
+                use std::io::Write;
+                let parent = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(std::path::Path::new("."));
+                let mut file = tempfile::NamedTempFile::new_in(parent)?;
+                file.write_all(verified.svg().as_bytes())?;
+                file.as_file().sync_all()?;
+                file.persist_noclobber(&path)
+                    .context("save SVG without replacing an existing file")?;
+                println!("Saved audit chart: {}", path.display());
+            }
+            println!(
+                "Audited {} seed blocks, {} matched groups, {} decisions per arm. {}",
+                verified.seed_blocks,
+                verified.groups,
+                verified.decisions_per_arm,
+                if replay {
+                    "Independent replay matched byte-for-byte."
+                } else {
+                    "Independent replay not requested."
+                }
+            );
             Ok(())
         }
         Some(Command::Chorus {

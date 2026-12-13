@@ -71,3 +71,23 @@ Uncompressed archive SHA-256:
 `5a15651025e33afae99ae4568e232f3f49b5a33148e07bab13f884651031f9cb`.
 The full archive reproduced byte-for-byte on the same Linux build using
 one and four Rayon workers.
+
+## Offline observatory
+
+```sh
+gzip -dc docs/research/chorus-44041-study.json.gz > chorus.json
+oneiric audit-chorus --input chorus.json --replay --svg chorus-observatory.svg
+```
+
+The read-only audit checks seed schedules, group identities, work and supply
+bounds, original trace metadata, frozen outputs, and the reported statistics.
+With `--replay` the simulator also reruns every treatment and compares
+canonical JSON bytes. A structure check alone does not authenticate who ran a
+study or prove the claimed causal mechanism.
+
+The standalone SVG plots every paired seed effect and its exploratory interval
+against the same signed axis. Probe food/contests and direct transfers are
+descriptive totals, not extra independent evidence. The chart has no scripts
+or external dependencies and does not overwrite an existing output.
+
+[Open the chart generated from the published 12-seed archive](research/chorus-44041-observatory.svg).

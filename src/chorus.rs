@@ -11,10 +11,10 @@ use anyhow::ensure;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const SAMPLE_TICKS: [u64; 4] = [24, 36, 48, 60];
-const PROBE_TICKS: usize = 8;
-const GROUPS_PER_SNAPSHOT: usize = 64;
-const ARMS: [(SharedMode, bool); 5] = [
+pub(crate) const SAMPLE_TICKS: [u64; 4] = [24, 36, 48, 60];
+pub(crate) const PROBE_TICKS: usize = 8;
+pub(crate) const GROUPS_PER_SNAPSHOT: usize = 64;
+pub(crate) const ARMS: [(SharedMode, bool); 5] = [
     (SharedMode::SharedHabitat, true),
     (SharedMode::PartitionedRooms, true),
     (SharedMode::ExchangeControl, true),
@@ -337,6 +337,33 @@ fn summarize(
     }
 }
 
+pub(crate) fn contrasts_for(seed: u64, blocks: &[Block]) -> Vec<Contrast> {
+    [
+        summarize(
+            "shared vs partitioned with consolidation",
+            blocks,
+            0,
+            1,
+            seed,
+        ),
+        summarize(
+            "shared consolidation vs direct exchange",
+            blocks,
+            0,
+            2,
+            seed.wrapping_add(1),
+        ),
+        summarize(
+            "shared frozen vs partitioned frozen",
+            blocks,
+            3,
+            4,
+            seed.wrapping_add(2),
+        ),
+    ]
+    .to_vec()
+}
+
 pub fn run(seed: u64, count: u8) -> anyhow::Result<Archive> {
     ensure!(
         (4..=24).contains(&count),
@@ -345,30 +372,7 @@ pub fn run(seed: u64, count: u8) -> anyhow::Result<Archive> {
     let blocks: Vec<_> = (0..u64::from(count))
         .map(|i| block(seed.wrapping_add((i * 4096).wrapping_mul(0x9e37_79b9_7f4a_7c15))))
         .collect::<anyhow::Result<_>>()?;
-    let contrasts = [
-        summarize(
-            "shared vs partitioned with consolidation",
-            &blocks,
-            0,
-            1,
-            seed,
-        ),
-        summarize(
-            "shared consolidation vs direct exchange",
-            &blocks,
-            0,
-            2,
-            seed.wrapping_add(1),
-        ),
-        summarize(
-            "shared frozen vs partitioned frozen",
-            &blocks,
-            3,
-            4,
-            seed.wrapping_add(2),
-        ),
-    ]
-    .to_vec();
+    let contrasts = contrasts_for(seed, &blocks);
     Ok(Archive {
         schema_version: 1,
         model_version: crate::MODEL_VERSION.to_owned(),
