@@ -8,7 +8,7 @@ ONEIRIC is a native Rust artificial-life laboratory. It simulates a resource-lim
 
 This is a programmed software model, not a theory of biological sleep. “Dreaming” means bounded operations over stored event records. Valence is a numeric reward proxy. The model does not measure subjective experience or consciousness.
 
-[Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md)
+[Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md)
 
 ## Run the observatory
 

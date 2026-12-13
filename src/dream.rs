@@ -129,6 +129,7 @@ mod tests {
                     valence: -1.0,
                     salience: 0.8,
                     created_tick: 0,
+                    observation: None,
                     source_id: 1,
                     symbol: 2,
                 })

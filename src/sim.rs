@@ -1,4 +1,3 @@
-use crate::dream;
 use crate::memory::{self, Experience};
 use crate::model::{
     ACTION_COUNT, Cue, DreamNode, Genome, LineageRecord, Organism, RunConfig, SimStats,
@@ -6,6 +5,7 @@ use crate::model::{
 };
 use crate::rng::{DetRng, keyed_seed};
 use crate::world::World;
+use crate::{counterfactual, dream};
 use anyhow::ensure;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ pub struct Simulation {
     #[serde(default)]
     pub shared_dream_history: VecDeque<crate::model::SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
+    pub executable_dream_history: VecDeque<counterfactual::Scene>,
     pub next_id: u64,
     pub initial_population: usize,
 }
@@ -95,6 +96,7 @@ impl Simulation {
             dream_history: Default::default(),
             shared_dream_history: VecDeque::new(),
             genealogy,
+            executable_dream_history: VecDeque::new(),
             next_id: 0,
         };
         sim.next_id = sim.population.len() as u64;
@@ -125,6 +127,12 @@ impl Simulation {
             org.last_action = decision.action;
             org.waking_action_counts[decision.action as usize] += 1;
             let cell = self.world.index(org.x, org.y);
+            let observation = Some(crate::model::WakingObservation {
+                x: org.x,
+                y: org.y,
+                food: self.world.food[cell],
+                hazard: self.world.hazard[cell],
+            });
             org.energy -= BASAL_ENERGY;
             let mut reward = -BASAL_ENERGY;
             if self.world.food[cell] >= 0.12 {
@@ -142,6 +150,7 @@ impl Simulation {
                             valence: 1.0,
                             salience: 0.75,
                             tick: now,
+                            observation,
                             source_id: org.id,
                             symbol: Cue::Resource.symbol_code() * 8 + decision.action as u16,
                         },
@@ -158,6 +167,7 @@ impl Simulation {
                             valence: -0.15,
                             salience: 0.28,
                             tick: now,
+                            observation,
                             source_id: org.id,
                             symbol: Cue::Scarcity.symbol_code() * 8 + decision.action as u16,
                         },
@@ -181,6 +191,7 @@ impl Simulation {
                             valence: -1.0,
                             salience: 1.0,
                             tick: now,
+                            observation,
                             source_id: org.id,
                             symbol: Cue::Threat.symbol_code() * 8 + decision.action as u16,
                         },
@@ -217,17 +228,30 @@ impl Simulation {
             && self.tick.is_multiple_of(self.config.dream_interval.max(1))
         {
             for org in &mut self.population {
-                let report = dream::replay(
+                if self.config.dream_mode == counterfactual::DreamMode::Replay {
+                    let report = dream::replay(
+                        org,
+                        self.tick,
+                        &self.config,
+                        self.treatment,
+                        &mut self.stats,
+                    );
+                    let excess =
+                        (self.dream_history.len() + report.trace.len()).saturating_sub(TRACE_LIMIT);
+                    self.dream_history.drain(0..excess);
+                    self.dream_history.extend(report.trace);
+                } else if let Some(scene) = counterfactual::execute(
                     org,
+                    &self.world,
                     self.tick,
                     &self.config,
-                    self.treatment,
-                    &mut self.stats,
-                );
-                let excess =
-                    (self.dream_history.len() + report.trace.len()).saturating_sub(TRACE_LIMIT);
-                self.dream_history.drain(0..excess);
-                self.dream_history.extend(report.trace);
+                    self.treatment.active().solo_replay_updates,
+                ) {
+                    self.stats.executable_scenes += 1;
+                    self.stats.executable_steps += (2 * counterfactual::HORIZON) as u64;
+                    self.stats.scene_consolidations += u64::from(scene.applied_delta > 0.0);
+                    counterfactual::retain_recent(&mut self.executable_dream_history, scene);
+                }
             }
             let shared_sessions = crate::shared_dream::compose(
                 &mut self.population,
@@ -549,7 +573,8 @@ impl Simulation {
                     && o.memories.iter().all(|m| (m.action as usize) < ACTION_COUNT
                         && m.valence.is_finite()
                         && m.salience.is_finite()
-                        && m.created_tick <= self.tick),
+                        && m.created_tick <= self.tick
+                        && m.observation.is_none_or(|obs| obs.valid(&self.config))),
                 "invalid organism energy, genome, action or learning state"
             );
             ensure!(
@@ -561,6 +586,14 @@ impl Simulation {
             self.dream_history.len() <= TRACE_LIMIT
                 && self.shared_dream_history.len() <= SHARED_LIMIT,
             "dream history exceeds configured safety cap"
+        );
+        ensure!(
+            self.executable_dream_history.len() <= counterfactual::RETAINED_SCENES
+                && self
+                    .executable_dream_history
+                    .iter()
+                    .all(|scene| scene.valid(&self.config, self.tick)),
+            "invalid executable dream history"
         );
         for session in &self.shared_dream_history {
             ensure!(
@@ -978,6 +1011,7 @@ mod tests {
             valence: 1.0,
             salience: 1.0,
             created_tick: 0,
+            observation: None,
             source_id: 0,
             symbol: Cue::Resource.symbol_code() * 8 + 2,
         });

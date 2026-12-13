@@ -61,6 +61,24 @@ pub struct SharedDreamSession {
     pub learning_applied: bool,
 }
 
+/// Local waking observation immediately before the agent's own action consequences.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WakingObservation {
+    pub x: u16,
+    pub y: u16,
+    pub food: f32,
+    pub hazard: f32,
+}
+
+impl WakingObservation {
+    pub(crate) fn valid(self, cfg: &RunConfig) -> bool {
+        self.x < cfg.world_width
+            && self.y < cfg.world_height
+            && (0.0..=1.0).contains(&self.food)
+            && (0.0..=0.2).contains(&self.hazard)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Memory {
     pub id: u64,
@@ -71,6 +89,7 @@ pub struct Memory {
     pub valence: f32,
     pub salience: f32,
     pub created_tick: u64,
+    pub observation: Option<WakingObservation>,
     pub source_id: u64,
     pub symbol: u16,
 }
@@ -282,6 +301,7 @@ pub struct RunConfig {
     pub recursion_depth: u8,
     pub dream_node_budget: usize,
     pub render_instance_budget: usize,
+    pub dream_mode: crate::counterfactual::DreamMode,
 }
 
 impl Default for RunConfig {
@@ -298,6 +318,7 @@ impl Default for RunConfig {
             recursion_depth: 3,
             dream_node_budget: 48,
             render_instance_budget: 8_192,
+            dream_mode: Default::default(),
         }
     }
 }
@@ -355,6 +376,9 @@ pub struct SimStats {
     pub dream_sessions: u64,
     pub dream_nodes: u64,
     pub recursive_nodes: u64,
+    pub executable_scenes: u64,
+    pub executable_steps: u64,
+    pub scene_consolidations: u64,
     pub exchange_copies: u64,
     pub shared_dream_sessions: u64,
     pub shared_dream_participants: u64,

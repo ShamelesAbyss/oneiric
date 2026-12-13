@@ -1,4 +1,5 @@
 use crate::{
+    counterfactual::{DreamMode, Scene},
     model::{
         DreamNode, LineageRecord, Organism, RunConfig, SharedDreamSession, SimStats,
         TelemetryPoint, Treatment,
@@ -23,6 +24,7 @@ pub(crate) struct Snapshot {
     pub stats: SimStats,
     pub telemetry: Vec<TelemetryPoint>,
     pub dream_history: Vec<DreamNode>,
+    pub executable_scene: Option<Scene>,
     pub shared_dream_history: Vec<SharedDreamSession>,
     pub genealogy: Vec<LineageRecord>,
     pub omitted_lineage_records: u64,
@@ -86,6 +88,13 @@ impl Snapshot {
             stats: sim.stats.clone(),
             telemetry: sim.telemetry.clone(),
             dream_history,
+            executable_scene: focus.and_then(|id| {
+                sim.executable_dream_history
+                    .iter()
+                    .rev()
+                    .find(|s| s.organism_id == id)
+                    .cloned()
+            }),
             shared_dream_history,
             genealogy: sim.genealogy.clone(),
             omitted_lineage_records: sim.omitted_lineage_records(),
@@ -101,7 +110,11 @@ impl Snapshot {
 pub(crate) enum Command {
     Advance(u8),
     Inspect,
-    Reset { seed: u64, treatment: Treatment },
+    Reset {
+        seed: u64,
+        treatment: Treatment,
+        dream_mode: DreamMode,
+    },
     Save(PathBuf),
     Load(PathBuf),
 }
@@ -137,9 +150,14 @@ impl Worker {
                             None
                         }
                         Command::Inspect => None,
-                        Command::Reset { seed, treatment } => {
+                        Command::Reset {
+                            seed,
+                            treatment,
+                            dream_mode,
+                        } => {
                             let mut config = sim.config.clone();
                             config.seed = seed;
+                            config.dream_mode = dream_mode;
                             Some(match Simulation::new(config, treatment) {
                                 Ok(replacement) => {
                                     sim = replacement;
@@ -271,7 +289,8 @@ mod tests {
         assert!(worker.submit(
             Command::Reset {
                 seed: 777,
-                treatment: FACTORIAL_ARMS[0]
+                treatment: FACTORIAL_ARMS[0],
+                dream_mode: DreamMode::Neutral,
             },
             None
         ));
@@ -279,6 +298,7 @@ mod tests {
         assert!(reset.replaced_world);
         assert_eq!(reset.snapshot.config.seed, 777);
         assert_eq!(reset.snapshot.tick, 0);
+        assert_eq!(reset.snapshot.config.dream_mode, DreamMode::Neutral);
         assert!(worker.submit(Command::Load(path), None));
         let loaded = await_reply(&mut worker);
         assert!(loaded.replaced_world);

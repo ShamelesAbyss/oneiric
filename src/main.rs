@@ -34,6 +34,8 @@ enum Command {
         height: u16,
         #[arg(long, default_value_t = 1)]
         replicates: u32,
+        #[arg(long, value_enum, default_value = "replay")]
+        dream_mode: oneiric::counterfactual::DreamMode,
         #[arg(long, default_value = "oneiric_experiment.json")]
         output: PathBuf,
         #[arg(long, default_value = "oneiric_population.svg")]
@@ -71,6 +73,7 @@ fn main() -> anyhow::Result<()> {
             width,
             height,
             replicates,
+            dream_mode,
             output,
             svg,
         }) => {
@@ -80,6 +83,7 @@ fn main() -> anyhow::Result<()> {
                 population,
                 world_width: width,
                 world_height: height,
+                dream_mode,
                 ..Default::default()
             };
             let archive = experiment::run_factorial(config, replicates)?;
@@ -91,13 +95,15 @@ fn main() -> anyhow::Result<()> {
             for arm in &first.arms {
                 let o = &arm.outcome;
                 println!(
-                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} dreams={} exchange={} shared-scenes={} genome-bins={} work={} runtime={}us",
+                    "{:<48} n={:>4} survival={:.3} food/agent={:.2} threat/agent={:.2} replay-nodes={} dream-scenes={} consolidations={} exchange={} shared-scenes={} genome-bins={} work={} runtime={}us",
                     arm.code,
                     o.population_final,
                     o.survival_fraction,
                     o.food_per_initial_agent,
                     o.threat_events_per_initial_agent,
                     o.dream_nodes,
+                    o.executable_scenes,
+                    o.scene_consolidations,
                     o.transferred_memories,
                     o.shared_dream_sessions,
                     o.genome_trait_bins,
@@ -132,12 +138,14 @@ fn main() -> anyhow::Result<()> {
             }
             persistence::save_checkpoint(&output, &sim).context("save resumed checkpoint")?;
             println!(
-                "tick={} population={} food={} dreams={} recursive_nodes={} exchanges={} shared_scenes={} saved={}",
+                "tick={} population={} food={} replay_nodes={} recursive_nodes={} dream_scenes={} consolidations={} exchanges={} shared_scenes={} saved={}",
                 sim.tick,
                 sim.population.len(),
                 sim.stats.food_units,
                 sim.stats.dream_nodes,
                 sim.stats.recursive_nodes,
+                sim.stats.executable_scenes,
+                sim.stats.scene_consolidations,
                 sim.stats.exchange_copies,
                 sim.stats.shared_dream_sessions,
                 output.display()

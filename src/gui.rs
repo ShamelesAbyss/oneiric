@@ -1,3 +1,4 @@
+use crate::counterfactual::{self, Distortion, DreamMode, Scene};
 use crate::experiment::{self, ExperimentArchive};
 use crate::gui_worker::{Command as WorldCommand, Snapshot, Worker};
 use crate::model::{FACTORIAL_ARMS, RunConfig, Treatment};
@@ -109,10 +110,11 @@ impl OneiricApp {
         self.worker_available && self.worker.submit(command, self.selected_id)
     }
 
-    fn restart(&mut self, treatment: Treatment) {
+    fn restart(&mut self, treatment: Treatment, dream_mode: DreamMode) {
         if self.submit(WorldCommand::Reset {
             seed: self.next_seed,
             treatment,
+            dream_mode,
         }) {
             self.running = false;
             self.accumulator = 0.0;
@@ -215,7 +217,7 @@ impl OneiricApp {
                     self.accumulator = 0.0;
                 }
                 if ui.add_enabled(ready && can_advance, egui::Button::new("STEP")).clicked() { self.submit(WorldCommand::Advance(1)); }
-                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment); }
+                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode); }
             });
             ui.add_space(6.0);
             ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
@@ -233,7 +235,7 @@ impl OneiricApp {
                 });
             });
             if FACTORIAL_ARMS[arm_idx].code() != self.sim.treatment.code() {
-                self.restart(FACTORIAL_ARMS[arm_idx]);
+                self.restart(FACTORIAL_ARMS[arm_idx], self.sim.config.dream_mode);
             }
             ui.horizontal_wrapped(|ui| {
                 flag(ui, "DREAMS", self.sim.treatment.dreams);
@@ -243,6 +245,18 @@ impl OneiricApp {
                 flag(ui, "TRACE STORAGE", self.sim.treatment.trace_storage);
             });
             ui.add_space(8.0);
+            let mut dream_mode = self.sim.config.dream_mode;
+            ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
+                egui::ComboBox::from_id_salt("solo_dream_mode").selected_text(dream_mode_name(dream_mode)).show_ui(ui, |ui| {
+                    for mode in [DreamMode::Replay, DreamMode::Neutral, DreamMode::Counterfactual] {
+                        ui.selectable_value(&mut dream_mode, mode, dream_mode_name(mode));
+                    }
+                }).response.on_hover_text("Changing the solo dreaming engine starts a new cohort at the selected reset seed. Save first to keep this cohort.");
+            });
+            if dream_mode != self.sim.config.dream_mode {
+                self.restart(self.sim.treatment, dream_mode);
+            }
+            ui.add_space(6.0);
             ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add(egui::Slider::new(&mut self.experiment_ticks, 100..=5_000).text("ticks / arm"));
             if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 32-ARM COMPARISON")).clicked() { self.launch_factorial(); }
@@ -285,17 +299,18 @@ impl OneiricApp {
             ui.label(format!("memory traces {:>6}", self.sim.memory_count));
             ui.label(format!("dream nodes  {:>6}", self.sim.stats.dream_nodes));
             ui.label(format!("recursive    {:>6}", self.sim.stats.recursive_nodes));
+            ui.label(format!("dream scenes {:>6}", self.sim.stats.executable_scenes));
             ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
             ui.label(format!("shared scenes {:>5}", self.sim.stats.shared_dream_sessions));
             ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
-            ui.label(format!("GPU frame     {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
+            ui.label(format!("UI update    {:>5.1} ms · {:>4.0} fps", self.render_ms, self.fps));
             ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
             ui.add_space(8.0);
             ui.separator();
             ui.label(egui::RichText::new(&self.notice).size(10.5).color(Color32::from_rgb(145, 143, 166)));
             ui.add_space(4.0);
             ui.label(egui::RichText::new("MODEL NOTE").size(10.0).strong().color(Color32::from_rgb(255, 184, 92)));
-            ui.label(egui::RichText::new("“Dream” denotes programmed offline memory replay. Emotional values are numeric proxies; no subjective experience is measured or claimed.").size(10.5).color(Color32::from_rgb(173, 166, 182)));
+            ui.label(egui::RichText::new("“Dream” denotes programmed offline replay or synthetic simulation. Emotional values are numeric proxies; no subjective experience is measured or claimed.").size(10.5).color(Color32::from_rgb(173, 166, 182)));
         });
     }
 
@@ -538,6 +553,18 @@ impl OneiricApp {
     }
 
     fn draw_dreams(&self, painter: &egui::Painter, rect: Rect) {
+        if self.sim.config.dream_mode != DreamMode::Replay {
+            if let Some(scene) = self.sim.executable_scene.as_ref()
+                && Some(scene.organism_id) == self.selected_id
+            {
+                self.draw_dream_scene(painter, rect, scene);
+            } else {
+                painter.text(rect.center(), egui::Align2::CENTER_CENTER,
+                    "Select an organism in WAKING WORLD. Run an eligible dream arm until it records a scene.",
+                    FontId::proportional(15.0), Color32::from_rgb(154, 149, 174));
+            }
+            return;
+        }
         let Some(org) = self.selected() else {
             painter.text(
                 rect.center(),
@@ -651,6 +678,98 @@ impl OneiricApp {
             ),
             FontId::monospace(10.5),
             Color32::from_rgb(192, 181, 216),
+        );
+    }
+
+    fn draw_dream_scene(&self, painter: &egui::Painter, rect: Rect, scene: &Scene) {
+        let name = match scene.distortion {
+            Distortion::None => "Neutral reconstruction",
+            Distortion::ResourceDrift => "Resource drift",
+            Distortion::HazardFront => "Hazard front",
+            Distortion::Mosaic => "Memory mosaic",
+        };
+        let text = Color32::from_rgb(211, 196, 245);
+        painter.text(
+            rect.left_top() + Vec2::new(16.0, 15.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "MORPHEUS · {name} · organism {} · tick {}",
+                scene.organism_id, scene.tick
+            ),
+            FontId::monospace(14.0),
+            text,
+        );
+        let obs = scene.anchor.observation;
+        painter.text(
+            rect.left_top() + Vec2::new(16.0, 38.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "Observed anchor: ({}, {}) at tick {} · ◇ sourced tile · other cells are synthetic",
+                obs.x, obs.y, scene.anchor.original_tick
+            ),
+            FontId::monospace(11.0),
+            text,
+        );
+        let size = (rect.height() - 112.0).min(rect.width() - 48.0).max(50.0);
+        let cells = counterfactual::SIDE;
+        let step = size / cells as f32;
+        let origin = Pos2::new(rect.center().x - size / 2.0, rect.top() + 64.0);
+        for (index, tile) in scene.initial_tiles.iter().enumerate() {
+            let pos =
+                origin + Vec2::new((index % cells) as f32 * step, (index / cells) as f32 * step);
+            let area = Rect::from_min_size(pos, Vec2::splat((step - 2.0).max(1.0)));
+            let food = tile.food.sqrt();
+            let hazard = tile.hazard.sqrt();
+            let color = Color32::from_rgb(
+                (23.0 + hazard * 155.0) as u8,
+                (16.0 + food * 115.0) as u8,
+                (40.0 + food * 82.0 + hazard * 27.0) as u8,
+            );
+            painter.rect_filled(area, 4.0, color);
+            if tile.food_source.is_some() || tile.hazard_source.is_some() {
+                painter.text(
+                    area.left_top() + Vec2::splat(4.0),
+                    egui::Align2::LEFT_TOP,
+                    "◇",
+                    FontId::monospace(10.0),
+                    text,
+                );
+            }
+        }
+        let center = |x: u8, y: u8| {
+            origin + Vec2::new((f32::from(x) + 0.5) * step, (f32::from(y) + 0.5) * step)
+        };
+        let familiar_color = Color32::from_rgb(205, 156, 255);
+        let alternative_color = Color32::from_rgb(120, 251, 218);
+        for (path, color, offset) in [
+            (&scene.familiar, familiar_color, -step * 0.10),
+            (&scene.alternative, alternative_color, step * 0.10),
+        ] {
+            let mut from = center(3, 3) + Vec2::splat(offset);
+            for (i, movement) in path.transitions.iter().enumerate() {
+                let to = center(movement.x, movement.y) + Vec2::splat(offset);
+                painter.line_segment([from, to], Stroke::new(2.4_f32, color));
+                painter.circle_filled(
+                    to,
+                    if i + 1 == path.transitions.len() {
+                        5.0
+                    } else {
+                        2.7
+                    },
+                    color,
+                );
+                from = to;
+            }
+        }
+        painter.text(
+            Pos2::new(origin.x, origin.y + size + 8.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "Violet familiar {:+.2} · Mint alternative {:+.2} · Waking update {:+.3}",
+                scene.familiar.utility, scene.alternative.utility, scene.applied_delta
+            ),
+            FontId::monospace(11.0),
+            text,
         );
     }
 
@@ -1129,6 +1248,14 @@ impl eframe::App for OneiricApp {
         }
         self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
         ctx.request_repaint_after(Duration::from_millis(16));
+    }
+}
+
+fn dream_mode_name(mode: DreamMode) -> &'static str {
+    match mode {
+        DreamMode::Replay => "Solo: archived trace replay",
+        DreamMode::Neutral => "Solo: neutral dream habitat",
+        DreamMode::Counterfactual => "Solo: counterfactual habitat",
     }
 }
 

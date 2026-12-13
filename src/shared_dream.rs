@@ -203,6 +203,7 @@ mod tests {
                 valence: if index == 0 { -1.0 } else { 0.8 },
                 salience: 0.9 - index as f32 * 0.1,
                 created_tick: 10,
+                observation: None,
                 source_id: organism.id,
                 symbol: index as u16 + 1,
             });

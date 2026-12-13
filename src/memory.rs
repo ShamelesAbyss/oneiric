@@ -8,6 +8,7 @@ pub struct Experience {
     pub valence: f32,
     pub salience: f32,
     pub tick: u64,
+    pub observation: Option<crate::model::WakingObservation>,
     pub source_id: u64,
     pub symbol: u16,
 }
@@ -42,6 +43,7 @@ pub fn encode(org: &mut Organism, event: Experience, config: &RunConfig) {
         valence: event.valence.clamp(-2.0, 2.0),
         salience: event.salience.clamp(0.0, 1.0),
         created_tick: event.tick,
+        observation: event.observation,
         source_id: event.source_id,
         symbol: event.symbol,
     });
@@ -138,6 +140,7 @@ mod tests {
             encode(
                 &mut org,
                 Experience {
+                    observation: None,
                     cue: Cue::Threat,
                     action: 2,
                     valence: -1.0,
