@@ -19,7 +19,11 @@ pub fn replay(
     treatment: Treatment,
     stats: &mut SimStats,
 ) -> DreamReport {
-    if !treatment.dreams || org.memories.is_empty() || config.dream_node_budget == 0 {
+    if !treatment.dreams
+        || !treatment.trace_storage
+        || org.memories.is_empty()
+        || config.dream_node_budget == 0
+    {
         return DreamReport::default();
     }
     stats.dream_sessions += 1;
@@ -141,22 +145,34 @@ mod tests {
             ..Default::default()
         };
         let mut stats = SimStats::default();
-        let r = replay(
-            &mut org,
-            12,
-            &cfg,
-            Treatment {
-                dreams: true,
-                exchange: false,
-                learning: true,
-                shared_dreams: false,
-            },
-            &mut stats,
-        );
+        let treatment = Treatment {
+            dreams: true,
+            exchange: false,
+            learning: true,
+            shared_dreams: false,
+            trace_storage: true,
+        };
+        let r = replay(&mut org, 12, &cfg, treatment, &mut stats);
         assert!(r.nodes <= 5);
         assert!(r.maximum_depth <= 2);
         assert_eq!(r.recursive_nodes, r.nodes.saturating_sub(1));
         assert_eq!(r.trace.len(), r.nodes);
         assert_eq!(r.trace.last().unwrap().depth, r.maximum_depth);
+
+        let before = serde_json::to_vec(&org).unwrap();
+        let mut disabled_stats = SimStats::default();
+        let disabled = replay(
+            &mut org,
+            13,
+            &cfg,
+            Treatment {
+                trace_storage: false,
+                ..treatment
+            },
+            &mut disabled_stats,
+        );
+        assert_eq!(disabled.nodes, 0);
+        assert_eq!(disabled_stats.dream_nodes, 0);
+        assert_eq!(serde_json::to_vec(&org).unwrap(), before);
     }
 }

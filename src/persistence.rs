@@ -104,6 +104,35 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_round_trip_preserves_trace_storage_treatment() {
+        let dir = tempdir().unwrap();
+        for (index, arm) in [FACTORIAL_ARMS[0], FACTORIAL_ARMS[16]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut sim = Simulation::new(
+                RunConfig {
+                    population: 8,
+                    ..Default::default()
+                },
+                arm,
+            )
+            .unwrap();
+            for _ in 0..12 {
+                sim.step();
+            }
+            let path = dir.path().join(format!("trace-treatment-{index}.json"));
+            save_checkpoint(&path, &sim).unwrap();
+            let loaded = load_checkpoint(path).unwrap();
+            assert_eq!(loaded.treatment.trace_storage, arm.trace_storage);
+            assert_eq!(
+                serde_json::to_vec(&sim).unwrap(),
+                serde_json::to_vec(&loaded).unwrap()
+            );
+        }
+    }
+
+    #[test]
     fn checkpoint_resume_matches_uninterrupted_trajectory() {
         let cfg = RunConfig {
             seed: 314,

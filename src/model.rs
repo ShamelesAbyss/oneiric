@@ -114,11 +114,17 @@ pub struct Treatment {
     pub learning: bool,
     #[serde(default)]
     pub shared_dreams: bool,
+    #[serde(default = "default_trace_storage")]
+    pub trace_storage: bool,
+}
+
+fn default_trace_storage() -> bool {
+    true
 }
 
 impl Treatment {
     pub fn code(self) -> &'static str {
-        match (
+        let existing_code = match (
             self.dreams,
             self.exchange,
             self.learning,
@@ -140,37 +146,98 @@ impl Treatment {
             (true, false, true, true) => "dream-isolated-learning-shared-dream",
             (true, true, false, true) => "dream-exchange-no-learning-shared-dream",
             (true, true, true, true) => "dream-exchange-learning-shared-dream",
+        };
+        if self.trace_storage {
+            return existing_code;
+        }
+        match existing_code {
+            "awake-isolated-no-learning" => "awake-isolated-no-learning-no-trace-memory",
+            "awake-isolated-learning" => "awake-isolated-learning-no-trace-memory",
+            "awake-exchange-no-learning" => "awake-exchange-no-learning-no-trace-memory",
+            "awake-exchange-learning" => "awake-exchange-learning-no-trace-memory",
+            "dream-isolated-no-learning" => "dream-isolated-no-learning-no-trace-memory",
+            "dream-isolated-learning" => "dream-isolated-learning-no-trace-memory",
+            "dream-exchange-no-learning" => "dream-exchange-no-learning-no-trace-memory",
+            "dream-exchange-learning" => "dream-exchange-learning-no-trace-memory",
+            "awake-isolated-no-learning-shared-dream" => {
+                "awake-isolated-no-learning-shared-dream-no-trace-memory"
+            }
+            "awake-isolated-learning-shared-dream" => {
+                "awake-isolated-learning-shared-dream-no-trace-memory"
+            }
+            "awake-exchange-no-learning-shared-dream" => {
+                "awake-exchange-no-learning-shared-dream-no-trace-memory"
+            }
+            "awake-exchange-learning-shared-dream" => {
+                "awake-exchange-learning-shared-dream-no-trace-memory"
+            }
+            "dream-isolated-no-learning-shared-dream" => {
+                "dream-isolated-no-learning-shared-dream-no-trace-memory"
+            }
+            "dream-isolated-learning-shared-dream" => {
+                "dream-isolated-learning-shared-dream-no-trace-memory"
+            }
+            "dream-exchange-no-learning-shared-dream" => {
+                "dream-exchange-no-learning-shared-dream-no-trace-memory"
+            }
+            "dream-exchange-learning-shared-dream" => {
+                "dream-exchange-learning-shared-dream-no-trace-memory"
+            }
+            _ => unreachable!("all four-factor treatment codes are explicitly mapped"),
         }
     }
 }
 
-const fn treatment(dreams: bool, exchange: bool, learning: bool, shared_dreams: bool) -> Treatment {
+const fn treatment(
+    dreams: bool,
+    exchange: bool,
+    learning: bool,
+    shared_dreams: bool,
+    trace_storage: bool,
+) -> Treatment {
     Treatment {
         dreams,
         exchange,
         learning,
         shared_dreams,
+        trace_storage,
     }
 }
 
-/// Full 2×2×2×2 factorial; the first eight arms preserve the original non-shared ordering.
-pub const FACTORIAL_ARMS: [Treatment; 16] = [
-    treatment(false, false, false, false),
-    treatment(false, false, true, false),
-    treatment(false, true, false, false),
-    treatment(false, true, true, false),
-    treatment(true, false, false, false),
-    treatment(true, false, true, false),
-    treatment(true, true, false, false),
-    treatment(true, true, true, false),
-    treatment(false, false, false, true),
-    treatment(false, false, true, true),
-    treatment(false, true, false, true),
-    treatment(false, true, true, true),
-    treatment(true, false, false, true),
-    treatment(true, false, true, true),
-    treatment(true, true, false, true),
-    treatment(true, true, true, true),
+/// Full nominal 2×2×2×2×2 set; the original 16 trace-storage arms keep their order.
+pub const FACTORIAL_ARMS: [Treatment; 32] = [
+    treatment(false, false, false, false, true),
+    treatment(false, false, true, false, true),
+    treatment(false, true, false, false, true),
+    treatment(false, true, true, false, true),
+    treatment(true, false, false, false, true),
+    treatment(true, false, true, false, true),
+    treatment(true, true, false, false, true),
+    treatment(true, true, true, false, true),
+    treatment(false, false, false, true, true),
+    treatment(false, false, true, true, true),
+    treatment(false, true, false, true, true),
+    treatment(false, true, true, true, true),
+    treatment(true, false, false, true, true),
+    treatment(true, false, true, true, true),
+    treatment(true, true, false, true, true),
+    treatment(true, true, true, true, true),
+    treatment(false, false, false, false, false),
+    treatment(false, false, true, false, false),
+    treatment(false, true, false, false, false),
+    treatment(false, true, true, false, false),
+    treatment(true, false, false, false, false),
+    treatment(true, false, true, false, false),
+    treatment(true, true, false, false, false),
+    treatment(true, true, true, false, false),
+    treatment(false, false, false, true, false),
+    treatment(false, false, true, true, false),
+    treatment(false, true, false, true, false),
+    treatment(false, true, true, true, false),
+    treatment(true, false, false, true, false),
+    treatment(true, false, true, true, false),
+    treatment(true, true, false, true, false),
+    treatment(true, true, true, true, false),
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

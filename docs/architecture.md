@@ -13,7 +13,7 @@ ONEIRIC is a Rust application with a deterministic simulation core and native vi
 | `dream.rs` | Memory-fragment replay with parent links, depth limit, and node budget. | Yes. |
 | `shared_dream.rs` | Deterministic spatial grouping, provenance-bearing scene fragments, and optional policy updates. | Yes; bounded and serialized through simulation state. |
 | `sim.rs` | Ordered tick phases, parallel policy evaluation, energy transitions, ecology, dream operations, reproduction, and telemetry. | Yes. |
-| `experiment.rs` | Matched-seed 16-arm conditions, outcome summaries, and terminal states. | Outcome fields and final states are deterministic; runtime is not. |
+| `experiment.rs` | Matched-seed 32-arm conditions, outcome summaries, and terminal states. | Outcome fields and final states are deterministic; runtime is not. |
 | `persistence.rs` | Atomic JSON checkpoint/archive writes and version checks. | Yes; durable. |
 | `observatory.rs` | Renderer-neutral instance accounting, food-fleck counts, and SVG population history. | Yes, given archived data. |
 | `gui.rs` | eframe controls and native WGPU observation views. | Rendering is read-only with respect to the engine. |
@@ -30,6 +30,8 @@ A simulation tick proceeds as follows:
 6. At configured exchange intervals, each receiver considers nearby donors. Ties sort by distance and stable organism ID; transferred memories retain their original source ID.
 7. Every thirtieth tick, eligible parents may reproduce. Child IDs increase monotonically, parent IDs are stored, and mutation uses a keyed random stream.
 8. Food regrows from a cell-keyed stream, then telemetry is recorded.
+
+When trace storage is disabled, event encoding, recall, replay, exchange, and shared-scene composition are inert. The immediate reward-driven Q update remains active when the learning factor is enabled. Validation rejects a trace-storage-off state containing episodic memories.
 
 The population cap is four times the initial cohort. Replay history retains at most `100,000` nodes. Shared-scene composition caps at `1,024` sessions per dream interval, four participants per session, and the configured dream-node budget per session. Shared-session history retains at most `20,000` sessions. Memory capacity is configured per organism. These are implementation bounds, not estimates of biological or optimal compute requirements.
 
@@ -53,7 +55,7 @@ The observatory provides waking-world, individual replay, shared-scene, memory-n
 
 A checkpoint envelope includes a schema version and model/RNG version tags. Simulation state contains configuration, treatment, tick, world layers, living population, genome and action values, bounded memories, cumulative statistics, replay nodes, shared sessions, lineage records, and telemetry. Writes go to a temporary sibling and are renamed after serialization and flush.
 
-Experiment archives contain metadata plus each replicate’s treatment, outcome, full telemetry, and ending checkpoint state. The 16 factor combinations share an initial seed within each replicate. Archives are JSON and remain inspectable. They can grow with run length, population, replay activity, and shared-scene volume.
+Experiment archives contain metadata plus each replicate’s treatment, outcome, full telemetry, and ending checkpoint state. The 32 treatment combinations share an initial seed within each replicate. Original 16 treatment names remain stable; the 16 appended arms disable episodic trace storage. Archives are JSON and remain inspectable. They can grow with run length, population, replay activity, and shared-scene volume.
 
 ## Platform boundaries
 

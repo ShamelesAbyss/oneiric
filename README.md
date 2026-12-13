@@ -30,7 +30,7 @@ Select an organism in the waking view to inspect its dream, shared-dream, or mem
 
 ## Run a batch experiment
 
-The headless command runs all 16 combinations of dreaming, waking memory exchange, experiential learning, and shared dreams:
+The headless command runs 32 matched-seed conditions across dreaming, waking memory exchange, experiential learning, shared dreams, and episodic trace storage:
 
 ```bash
 cargo run --release -- run \
@@ -40,7 +40,7 @@ cargo run --release -- run \
 
 Each replicate uses one seed across all arms. Later replicates derive distinct seeds from the master seed. The JSON archive stores each arm’s terminal state and telemetry. The SVG uses recorded population trajectories. Runtime microseconds are profiling data, not an ecological outcome.
 
-Shared scenes require both dreaming and shared dreams to be enabled. Therefore, arms that toggle shared dreams while dreaming is disabled are intentionally inert. Interpret the shared-scene contrast among arms with dreaming enabled; do not read the full four-factor table as four independent effects without accounting for this dependency.
+Dreaming, waking exchange, and shared scenes require stored traces. Shared scenes also require dreaming. These dependencies make some treatment combinations structural-zero controls, so do not interpret the 32-arm table as five independent effects. Restrict shared-scene contrasts to arms with dreaming and trace storage enabled.
 
 The observatory can run a matched-seed comparison in a background worker while the current simulation remains interactive. The CLI supports longer multi-replicate runs. Checkpoints can also be initialized or resumed:
 
@@ -50,7 +50,7 @@ cargo run --release -- init --seed 44041 --population 64 \
 cargo run --release -- resume --input run.json --ticks 500 --output resumed.json
 ```
 
-`init --treatment` accepts these 16 exact codes:
+`init --treatment` accepts 32 exact codes. The first 16 preserve their original names and enable trace storage. The appended 16 disable trace storage:
 
 ```text
 awake-isolated-no-learning
@@ -69,15 +69,31 @@ dream-isolated-no-learning-shared-dream
 dream-isolated-learning-shared-dream
 dream-exchange-no-learning-shared-dream
 dream-exchange-learning-shared-dream
+awake-isolated-no-learning-no-trace-memory
+awake-isolated-learning-no-trace-memory
+awake-exchange-no-learning-no-trace-memory
+awake-exchange-learning-no-trace-memory
+dream-isolated-no-learning-no-trace-memory
+dream-isolated-learning-no-trace-memory
+dream-exchange-no-learning-no-trace-memory
+dream-exchange-learning-no-trace-memory
+awake-isolated-no-learning-shared-dream-no-trace-memory
+awake-isolated-learning-shared-dream-no-trace-memory
+awake-exchange-no-learning-shared-dream-no-trace-memory
+awake-exchange-learning-shared-dream-no-trace-memory
+dream-isolated-no-learning-shared-dream-no-trace-memory
+dream-isolated-learning-shared-dream-no-trace-memory
+dream-exchange-no-learning-shared-dream-no-trace-memory
+dream-exchange-learning-shared-dream-no-trace-memory
 ```
 
-Shared-dream variants beginning with `awake-` are inert because dreaming is disabled. Check the [experimental design](docs/experimental-design.md) for controls and interpretation guidance.
+The clean comparison is awake and isolated: `awake-isolated-no-learning-no-trace-memory` (no traces, no learning), `awake-isolated-no-learning` (traces stored but not retrieved), and `awake-isolated-learning` (trace recall and learning enabled). “Learning” remains a composite toggle for immediate reward Q updates, recall bias, and replay/shared-scene policy updates. In the trace-storage-off learning-on condition, immediate reward Q updates remain active. See the [experimental design](docs/experimental-design.md) for dependencies and interpretation limits.
 
 ## Model and scientific scope
 
 The world is a toroidal grid with food, fixed hazards, and deterministic regrowth. Organisms choose among five actions: stay or move one tile north, east, south, or west. Energy changes with movement, food, and hazards. Reproduction uses a fixed interval, bounded mutation, and a population cap. The [mathematical model](docs/mathematical-model.md) specifies the update rules.
 
-All arms record bounded event memories. The learning factor controls whether recall affects action selection and whether action values update. The dream factor enables periodic offline replay. Replay follows cue- or symbol-linked traces and can update action values when learning is enabled. Threat traces use a programmed negative update; later outcomes are measured rather than assumed to show successful rehearsal. Waking exchange copies an eligible nearby trace while retaining source provenance.
+When trace storage is enabled, organisms encode bounded event memories. The trace-storage-off arms retain none. The learning factor controls immediate reward-driven action-value updates and, when traces are available, recall bias and trace-derived policy updates. It does not separate those learning operations. The dream factor enables periodic offline replay over stored traces. Threat traces use a programmed negative update; later outcomes are measured rather than assumed to show successful rehearsal. Waking exchange copies an eligible nearby trace while retaining source provenance.
 
 Shared scenes are a separate operation. At a dream interval, nearby organisms with sociality of at least 0.25 can form groups of up to four within toroidal Manhattan distance six. The scene uses up to two recent traces per participant, capped by the configured dream-node budget. It records contributor and original-source IDs without inserting those traces into another organism’s waking memory. If learning is enabled, scene fragments update participants’ action values with fixed rules.
 
@@ -98,7 +114,7 @@ Food-linked flecks are deterministic renderer samples: their count depends on ac
 | MYTHOS | Transparent cue/action recurrence counts under an explicit threshold. |
 | AWAKENING | Native WGPU-backed 2D/perspective views, selection, camera controls, live telemetry, checkpointing, and factorial comparison. |
 
-The current design does not include held-out evaluation worlds, shuffled or yoked transfer controls, compute-matched neutral replay, or formal statistical inference. These are research extensions, not completed findings.
+The current design includes a trace-storage-off control, but it does not include held-out evaluation worlds, yoked transfer, compute-matched neutral replay, per-seed distribution summaries, or formal statistical inference. These remain research extensions, not completed findings.
 
 ## Architecture
 
@@ -135,7 +151,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo bench --bench reproducibility --locked
 ```
 
-The benchmark uses fixed seeds and prints state fingerprints separately from measured runtime. Tests cover deterministic random streams, resource and memory bounds, replay and shared-scene provenance, factorial coverage, seeded outcomes, and checkpoint round trips.
+The benchmark uses fixed seeds and prints state fingerprints separately from measured runtime. Tests cover deterministic random streams, resource and memory bounds, replay and shared-scene provenance, all 32 paired treatment combinations, no-trace invariants, seeded outcomes, and checkpoint round trips.
 
 Checkpoint loading requires a matching model version. No automatic migration from earlier model versions is provided.
 
@@ -146,10 +162,12 @@ GitHub Actions verifies Linux and Windows builds. Release tags package the x64 d
 
 Both downloads passed sidecar verification. The archives contain an x86-64 Linux ELF executable and an x86-64 Windows PE executable. The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available.
 
+These v0.2.0 packages remain the latest published desktop builds. The v0.3.0 source adds trace-storage controls and is awaiting hosted CI and release packaging.
+
 ## Project files
 
 - `src/model.rs`, `world.rs`, `memory.rs`, `dream.rs`, `shared_dream.rs`, and `sim.rs`: independently testable model subsystems.
-- `src/experiment.rs`: 16-condition factorial runner and outcome measures.
+- `src/experiment.rs`: 32-condition matched-seed runner and outcome measures.
 - `src/persistence.rs`: schema-checked checkpoints and archives.
 - `src/observatory.rs` and `src/gui.rs`: state-linked visualization and native WGPU observatory.
 - `src/main.rs`: desktop default and headless `run`, `init`, and `resume` commands.

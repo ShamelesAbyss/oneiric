@@ -17,7 +17,11 @@ pub fn compose(
     config: &RunConfig,
     treatment: Treatment,
 ) -> Vec<SharedDreamSession> {
-    if !treatment.dreams || !treatment.shared_dreams || config.dream_node_budget == 0 {
+    if !treatment.dreams
+        || !treatment.shared_dreams
+        || !treatment.trace_storage
+        || config.dream_node_budget == 0
+    {
         return Vec::new();
     }
 
@@ -213,6 +217,7 @@ mod tests {
             exchange: false,
             learning: false,
             shared_dreams: true,
+            trace_storage: true,
         };
         let sessions = compose(&mut sim.population, 12, &config, treatment);
         let twin_sessions = compose(&mut twin_population, 12, &config, treatment);
@@ -234,6 +239,25 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(sim.population.iter().all(|o| o.q_values == [0.0; 5]));
+
+        let mut disabled_population = sim.population.clone();
+        let disabled_sessions = compose(
+            &mut disabled_population,
+            12,
+            &config,
+            Treatment {
+                trace_storage: false,
+                ..treatment
+            },
+        );
+        assert!(disabled_sessions.is_empty());
+        assert_eq!(
+            before,
+            disabled_population
+                .iter()
+                .map(|o| o.memories.len())
+                .collect::<Vec<_>>()
+        );
 
         let mut learned_population = sim.population.clone();
         let learned_sessions = compose(
@@ -275,6 +299,7 @@ mod tests {
                     exchange: true,
                     learning: true,
                     shared_dreams: true,
+                    trace_storage: true,
                 }
             )
             .is_empty()

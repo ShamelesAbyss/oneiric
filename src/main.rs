@@ -20,7 +20,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run a paired-seed 2×2×2×2 factorial experiment without opening a window.
+    /// Run a matched-seed 32-arm treatment experiment without opening a window.
     Run {
         #[arg(long, default_value_t = 44_041)]
         seed: u64,
@@ -150,7 +150,7 @@ fn main() -> anyhow::Result<()> {
                 .iter()
                 .find(|a| a.code() == treatment)
                 .copied()
-                .context("treatment must be one of the sixteen factorial arm codes")?;
+                .context("treatment must be one of the thirty-two treatment arm codes")?;
             let config = RunConfig {
                 seed,
                 population,

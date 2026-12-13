@@ -91,7 +91,7 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
         });
     }
     config.seed = base_seed;
-    Ok(ExperimentArchive { schema_version: 1, model_version: crate::MODEL_VERSION.to_owned(),
+    Ok(ExperimentArchive { schema_version: 2, model_version: crate::MODEL_VERSION.to_owned(),
         rng_version: crate::RNG_VERSION.to_owned(), config, replicates: all,
         scientific_note: "Outcomes describe this programmed simulation only. No empirical or consciousness claim is implied.".to_owned() })
 }
@@ -169,12 +169,90 @@ mod tests {
     use crate::model::FACTORIAL_ARMS;
 
     #[test]
-    fn factorial_has_all_sixteen_unique_mechanism_combinations() {
+    fn factorial_has_all_thirty_two_unique_mechanism_combinations() {
         let unique: BTreeSet<_> = FACTORIAL_ARMS
             .iter()
-            .map(|a| (a.dreams, a.exchange, a.learning, a.shared_dreams))
+            .map(|a| {
+                (
+                    a.dreams,
+                    a.exchange,
+                    a.learning,
+                    a.shared_dreams,
+                    a.trace_storage,
+                )
+            })
             .collect();
-        assert_eq!(unique.len(), 16);
+        assert_eq!(FACTORIAL_ARMS.len(), 32);
+        assert_eq!(unique.len(), 32);
+        assert!(FACTORIAL_ARMS[..16].iter().all(|arm| arm.trace_storage));
+        assert!(FACTORIAL_ARMS[16..].iter().all(|arm| !arm.trace_storage));
+        for index in 0..16 {
+            let with_storage = FACTORIAL_ARMS[index];
+            let without_storage = FACTORIAL_ARMS[index + 16];
+            assert_eq!(with_storage.dreams, without_storage.dreams);
+            assert_eq!(with_storage.exchange, without_storage.exchange);
+            assert_eq!(with_storage.learning, without_storage.learning);
+            assert_eq!(with_storage.shared_dreams, without_storage.shared_dreams);
+            assert_ne!(with_storage.code(), without_storage.code());
+        }
+    }
+
+    #[test]
+    fn original_treatment_codes_and_clean_memory_contrast_are_stable() {
+        let codes = FACTORIAL_ARMS[..16]
+            .iter()
+            .map(|arm| arm.code())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            codes,
+            vec![
+                "awake-isolated-no-learning",
+                "awake-isolated-learning",
+                "awake-exchange-no-learning",
+                "awake-exchange-learning",
+                "dream-isolated-no-learning",
+                "dream-isolated-learning",
+                "dream-exchange-no-learning",
+                "dream-exchange-learning",
+                "awake-isolated-no-learning-shared-dream",
+                "awake-isolated-learning-shared-dream",
+                "awake-exchange-no-learning-shared-dream",
+                "awake-exchange-learning-shared-dream",
+                "dream-isolated-no-learning-shared-dream",
+                "dream-isolated-learning-shared-dream",
+                "dream-exchange-no-learning-shared-dream",
+                "dream-exchange-learning-shared-dream",
+            ]
+        );
+        assert_eq!(
+            FACTORIAL_ARMS[16].code(),
+            "awake-isolated-no-learning-no-trace-memory"
+        );
+        let no_trace_no_learning = FACTORIAL_ARMS[16];
+        let stored_unretrieved = FACTORIAL_ARMS[0];
+        let stored_and_learning = FACTORIAL_ARMS[1];
+        assert!(!no_trace_no_learning.trace_storage && !no_trace_no_learning.learning);
+        assert!(stored_unretrieved.trace_storage && !stored_unretrieved.learning);
+        assert!(stored_and_learning.trace_storage && stored_and_learning.learning);
+        for arm in [
+            no_trace_no_learning,
+            stored_unretrieved,
+            stored_and_learning,
+        ] {
+            assert!(!arm.dreams && !arm.exchange && !arm.shared_dreams);
+        }
+    }
+
+    #[test]
+    fn legacy_treatment_json_defaults_trace_storage_to_enabled() {
+        let treatment: Treatment = serde_json::from_value(serde_json::json!({
+            "dreams": false,
+            "exchange": false,
+            "learning": false
+        }))
+        .unwrap();
+        assert!(treatment.trace_storage);
+        assert_eq!(treatment.code(), "awake-isolated-no-learning");
     }
 
     #[test]
@@ -189,6 +267,8 @@ mod tests {
         };
         let a = run_factorial(cfg.clone(), 1).unwrap();
         let b = run_factorial(cfg, 1).unwrap();
+        assert_eq!(a.schema_version, 2);
+        assert_eq!(a.replicates[0].arms.len(), 32);
         for (aa, bb) in a.replicates[0].arms.iter().zip(&b.replicates[0].arms) {
             assert_eq!(aa.code, bb.code);
             assert_eq!(aa.outcome.population_final, bb.outcome.population_final);

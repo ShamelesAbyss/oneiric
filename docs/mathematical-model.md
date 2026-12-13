@@ -4,7 +4,7 @@
 
 The world is a toroidal grid with width `W` and height `H`. A cell `(x, y)` wraps coordinates modulo `W` and `H`. Each cell has food quantity `F(x,y) ∈ [0,1]` and fixed hazard intensity `Z(x,y) ∈ [0,0.2]`. Initialization derives a pseudo-random stream from the master seed and cell index. At each tick, a cell with keyed probability `0.055` gains between `0.12` and `0.24` food, capped at `1`.
 
-An organism has a location, energy `E`, age, genome, five action values `Q[a]`, and up to `M` event memories. Actions are stay, north, east, south, and west. The genome stores exploration `ε`, risk sensitivity `ρ`, sociality `σ`, and learning rate `α`.
+An organism has a location, energy `E`, age, genome, five action values `Q[a]`, and up to `M` event memories when trace storage is enabled. Actions are stay, north, east, south, and west. The genome stores exploration `ε`, risk sensitivity `ρ`, sociality `σ`, and learning rate `α`.
 
 ## Action selection
 
@@ -14,7 +14,7 @@ For candidate action `a` and destination cell `s'`, base utility is
 U_0(a)=1.8F(s')-Z(s')(1.8+3.5\rho)-0.045\,\mathbf{1}[a\ne\text{stay}].
 \]
 
-When experiential learning is enabled, the score adds an action-value estimate and cue-matched memory recall:
+When experiential learning is enabled, the score adds an action-value estimate. Cue-matched memory recall contributes only when trace storage is enabled:
 
 \[
 U(a)=U_0(a)+0.35Q[a]+0.08A[a,c]+\eta_a,
@@ -22,7 +22,7 @@ U(a)=U_0(a)+0.35Q[a]+0.08A[a,c]+\eta_a,
 
 where `c` is the destination cue and `A[a,c]` is recalled valence weighted by salience and freshness. Keyed exploration noise `ηₐ` is bounded by the genome’s exploration value. Ties follow the fixed action order.
 
-For memory `m`, cue-matched recall applies freshness `1 / (1 + 0.002 age_m)` and contributes `salience_m × valence_m × freshness` to its recorded action. The memory store multiplies salience by `0.997` per waking tick and removes records below `0.025`. New records evict the oldest trace when the configured capacity is full.
+For memory `m`, cue-matched recall applies freshness `1 / (1 + 0.002 age_m)` and contributes `salience_m × valence_m × freshness` to its recorded action. When the trace-storage factor is off, no event memories are encoded or retained, and this recall term is zero. With storage on, the memory store multiplies salience by `0.997` per waking tick and removes records below `0.025`. New records evict the oldest trace when the configured capacity is full.
 
 ## Energy and waking updates
 
@@ -44,7 +44,7 @@ Every thirty ticks, an organism with energy at least `8` may reproduce with keye
 
 ## Programmed dream replay
 
-When dreaming is enabled, each organism with stored memories replays every `D` ticks. A starting trace index is derived from seed, tick, and organism ID. Replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue.
+When dreaming and trace storage are enabled, each organism with stored memories replays every `D` ticks. A starting trace index is derived from seed, tick, and organism ID. Replay follows at most one next trace per node, preferring a trace with the same symbol and otherwise a trace with the same cue.
 
 If `d_max` is the recursion-depth bound and `B` is the per-organism replay-node budget, each replay satisfies
 
@@ -62,7 +62,7 @@ This protocol does not match contact opportunities across individually selected 
 
 ## Shared-dream composition
 
-A shared scene is composed at a dream interval only when both dreaming and the shared-dream toggle are enabled. Eligible organisms have sociality `σ ≥ 0.25`. The simulation processes candidate anchors in organism-ID order. It groups each unassigned anchor with up to three unassigned eligible organisms whose toroidal Manhattan distance from that anchor is at most six. This forms disjoint groups of two to four; an organism cannot join two scenes at the same interval.
+A shared scene is composed at a dream interval only when dreaming, shared dreams, and trace storage are enabled. Eligible organisms have sociality `σ ≥ 0.25`. The simulation processes candidate anchors in organism-ID order. It groups each unassigned anchor with up to three unassigned eligible organisms whose toroidal Manhattan distance from that anchor is at most six. This forms disjoint groups of two to four; an organism cannot join two scenes at the same interval.
 
 Each participant contributes up to two most-recent stored memories. The pooled candidates are ranked by descending salience, then descending creation tick, contributor ID, and memory ID. The first `B` become scene fragments, where `B` is the configured dream-node budget. Empty fragment pools produce no scene. This process creates at most `1,024` sessions per interval.
 
@@ -78,15 +78,17 @@ If experiential learning is enabled, each participant receives one fixed policy 
 \qquad Q[a_f]\leftarrow\operatorname{clip}(Q[a_f]+\Delta Q[a_f],-4,4),
 \]
 
-where `s_f` is fragment salience, `v_f` is valence, and `c_f` is cue. The fragment action index is bounded to the five available actions. The learning flag is saved with the session. Shared dreams cannot occur when ordinary dreaming is disabled, so shared-dream-on arms in that condition are structural inert controls.
+where `s_f` is fragment salience, `v_f` is valence, and `c_f` is cue. The fragment action index is bounded to the five available actions. The learning flag is saved with the session. Shared dreams cannot occur when ordinary dreaming or trace storage is disabled, so shared-dream-on arms in either condition are structural inert controls.
 
 Shared session history retains at most `20,000` sessions per simulation. A session contains at most four participants and at most `B` fragments. These limits bound retained data and scene composition. They do not set a time budget for the entire run.
 
 ## Factorial controls and outcomes
 
-The runner evaluates all combinations of four binary toggles: offline replay, waking memory exchange, experiential learning, and shared dreams. This is a nominal `2 × 2 × 2 × 2` set of 16 treatment codes. All arms within a replicate use the same seed, initial world, and initial population. A new replicate seed is derived from the master seed and replicate index.
+The runner evaluates all combinations of five binary toggles: offline replay, waking memory exchange, experiential learning, shared dreams, and trace storage. This is a nominal `2 × 2 × 2 × 2 × 2` set of 32 treatment codes. The original 16 codes and their ordering are preserved; the 16 trace-storage-off counterparts follow them. All arms within a replicate use the same seed, initial world, and initial population. A new replicate seed is derived from the master seed and replicate index.
 
-Because shared scenes require dreaming, the shared-scene toggle has no effect in the eight arms with dreaming disabled. Estimate shared-scene contrasts within dreaming-enabled arms, and account for factor interactions. The 16 labels do not make all four mechanisms causally independent.
+Dreaming, waking exchange, and shared scenes require trace storage; shared scenes also require dreaming. These dependencies create structural-zero conditions. Estimate shared-scene contrasts only among arms with dreaming and trace storage enabled. The five labels do not make the mechanisms causally independent.
+
+The clean three-condition trace-memory comparison uses awake, isolated, non-shared arms: no traces and no learning; traces stored without retrieval or learning; traces stored with recall and learning. The learning toggle remains composite: it controls immediate reward-driven Q updates, recall bias when traces are available, and replay/shared-scene updates when those mechanisms run. The design does not identify these learning components separately. Trace-storage-off with learning on still permits immediate reward-driven Q updates, so it is not a no-learning condition.
 
 The archive reports:
 

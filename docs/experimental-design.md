@@ -6,7 +6,7 @@ ONEIRIC tests whether specified memory operations change measurable behavior in 
 
 ## Treatment conditions
 
-Each replicate starts all 16 treatment arms from the same seed. The world, initial locations, and starting genomes therefore match within each replicate. Four binary toggles define the nominal factorial:
+Each replicate starts all 32 treatment arms from the same seed. The world, initial locations, and starting genomes therefore match within each replicate. Five binary toggles define a nominal `2 × 2 × 2 × 2 × 2` design:
 
 | Factor | Off condition | On condition |
 | --- | --- | --- |
@@ -14,10 +14,13 @@ Each replicate starts all 16 treatment arms from the same seed. The world, initi
 | Waking memory exchange | Organisms retain their own stored traces. | Each receiver may copy one recent eligible nearby trace per exchange phase. |
 | Experiential learning | Recall does not influence actions and action values do not update. | Cue recall and bounded action-value updates influence policy. |
 | Shared dreams | No shared scene composition. | Nearby social organisms build bounded scenes from stored memory fragments during dream intervals. |
+| Trace storage | Event traces are not encoded or retained. | Bounded event traces are encoded and retained. |
 
-This is a nominal `2 × 2 × 2 × 2` design with 16 treatment codes. Shared scenes require ordinary dreaming. Therefore, the shared-dream toggle is intentionally inert in the eight arms with dreaming disabled. Estimate shared-scene contrasts among arms with dreaming enabled. Do not interpret the full design as four independent main effects without modeling the dependency and interactions.
+The original 16 treatment codes remain first and preserve their names and behavior. The appended 16 are matched trace-storage-off counterparts. These 32 codes are not five independent mechanisms: dreaming, waking exchange, and shared scenes require stored traces, and shared scenes also require ordinary dreaming. Those arms are structural-zero controls for the dependent mechanisms. Estimate shared-scene contrasts only among arms with dreaming and trace storage enabled.
 
-All arms use the same ecology, event encoding, population, update timing, memory capacity, and configured work bounds. Different seeds provide independent initializations across replicates. Runtime varies with system load and remains separate from ecological outcomes.
+All arms use the same ecology, population, update timing, configured memory capacity, and configured work bounds. Trace-storage-off arms skip episodic event encoding. Learning remains a composite toggle: when enabled it includes immediate reward-driven action-value updates, recall bias when traces are available, and trace-derived replay/shared-scene updates when those mechanisms run. The extension does not separate these learning operations. Different seeds provide independent initializations across replicates. Runtime varies with system load and remains separate from ecological outcomes.
+
+The clean memory sequence is restricted to awake, isolated, non-shared arms: `awake-isolated-no-learning-no-trace-memory` (no traces and no learning), `awake-isolated-no-learning` (traces stored but not retrieved for action selection), and `awake-isolated-learning` (trace recall and policy updates enabled). The middle arm is encoded-but-unretrieved only in this background. With dreaming, exchange, or shared scenes enabled, stored traces can be processed even when learning is off.
 
 ## Shared-scene operation
 
@@ -43,16 +46,15 @@ The cue/action code called a “symbol” is derived by a fixed numerical mappin
 
 ## Limitations and follow-up protocol
 
-The current treatment design does not contain a no-memory arm. Disabling learning prevents recall from affecting behavior while event storage remains available. The dream/no-learning arms can still execute replay and produce replay counts. Shared dreams are not compute-matched to a neutral group-replay control. Waking memory exchange has no yoked-transfer control and no explicit donor energy cost. Evaluation uses the same world-generating process rather than a held-out environment. The study has no formal statistical inference layer.
+The design now includes a trace-storage-off condition, but its learning-on variants still update Q values from immediate waking rewards. The study does not contain a compute-matched neutral replay control. Waking memory exchange has no yoked-transfer control and no explicit donor energy cost. Evaluation uses the same world-generating process rather than a held-out environment. The study has no formal statistical inference layer.
 
 Before interpreting a performance difference as a causal effect, extend the protocol to:
 
-1. Compare no memory, encoded-but-unretrieved memory, and retrieved memory.
-2. Give controls a compute-matched neutral replay schedule while preserving memory capacity and waking action count.
-3. Add neutral replay and threat rehearsal, then evaluate on held-out hazard patterns.
-4. Add yoked-transfer groups that receive matched trace volumes without local donor selection.
-5. Log per-agent decisions, avoidable hazard encounters, false avoidance, death times, transfer sources, and task outcomes.
-6. Use multiple independent seeds, report all per-seed outcomes and distributions, and predefine founder-death and censoring rules.
-7. Vary recursion depth and node budget independently while holding total replay work fixed.
-8. Analyze shared-scene effects only in dreaming-enabled arms or use a design that defines comparable shared-scene exposure without ordinary dreaming.
-9. Make claims only about named metrics, tested seeds, and coded model conditions.
+1. Give controls a compute-matched neutral replay schedule while preserving waking action count.
+2. Add threat rehearsal and evaluate on held-out hazard patterns.
+3. Add yoked-transfer groups that receive matched trace volumes without local donor selection.
+4. Log per-agent decisions, avoidable hazard encounters, false avoidance, death times, transfer sources, and task outcomes.
+5. Use multiple independent seeds, report every per-seed outcome and distribution, and predefine founder-death and censoring rules.
+6. Vary recursion depth and node budget independently while holding total replay work fixed.
+7. Estimate shared-scene effects only among arms with both dreaming and trace storage enabled.
+8. Make claims only about named metrics, tested seeds, and coded model conditions.

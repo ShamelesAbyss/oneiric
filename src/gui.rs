@@ -145,7 +145,7 @@ impl OneiricApp {
         cfg.ticks = self.experiment_ticks;
         let (tx, rx) = mpsc::channel();
         self.experiment_rx = Some(rx);
-        self.experiment_status = format!("Running 16 matched-seed arms · {} ticks", cfg.ticks);
+        self.experiment_status = format!("Running 32 matched-seed arms · {} ticks", cfg.ticks);
         std::thread::spawn(move || {
             let _ = tx.send(experiment::run_factorial(cfg, 1).map_err(|e| e.to_string()));
         });
@@ -200,11 +200,12 @@ impl OneiricApp {
                 flag(ui, "EXCHANGE", self.sim.treatment.exchange);
                 flag(ui, "LEARNING", self.sim.treatment.learning);
                 flag(ui, "SHARED DREAMS", self.sim.treatment.shared_dreams);
+                flag(ui, "TRACE STORAGE", self.sim.treatment.trace_storage);
             });
             ui.add_space(8.0);
             ui.label(egui::RichText::new("EXPERIMENT SCALE").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add(egui::Slider::new(&mut self.experiment_ticks, 100..=5_000).text("ticks / arm"));
-            if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 2×2×2×2 COMPARISON")).clicked() { self.launch_factorial(); }
+            if ui.add_enabled(self.experiment_rx.is_none(), egui::Button::new("RUN 32-ARM COMPARISON")).clicked() { self.launch_factorial(); }
             ui.label(egui::RichText::new(&self.experiment_status).size(10.5).color(Color32::from_rgb(164, 160, 187)));
             if let Some(exp) = &self.experiment
                 && let Some(rep) = exp.replicates.first()

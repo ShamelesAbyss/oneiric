@@ -114,33 +114,37 @@ impl Simulation {
                 org.food_collected += 1;
                 self.stats.food_units += 1;
                 reward += 1.0;
-                memory::encode(
-                    org,
-                    Experience {
-                        cue: Cue::Resource,
-                        action: decision.action,
-                        valence: 1.0,
-                        salience: 0.75,
-                        tick: now,
-                        source_id: org.id,
-                        symbol: Cue::Resource.symbol_code() * 8 + decision.action as u16,
-                    },
-                    &self.config,
-                );
+                if self.treatment.trace_storage {
+                    memory::encode(
+                        org,
+                        Experience {
+                            cue: Cue::Resource,
+                            action: decision.action,
+                            valence: 1.0,
+                            salience: 0.75,
+                            tick: now,
+                            source_id: org.id,
+                            symbol: Cue::Resource.symbol_code() * 8 + decision.action as u16,
+                        },
+                        &self.config,
+                    );
+                }
             } else {
-                memory::encode(
-                    org,
-                    Experience {
-                        cue: Cue::Scarcity,
-                        action: decision.action,
-                        valence: -0.15,
-                        salience: 0.28,
-                        tick: now,
-                        source_id: org.id,
-                        symbol: Cue::Scarcity.symbol_code() * 8 + decision.action as u16,
-                    },
-                    &self.config,
-                );
+                if self.treatment.trace_storage {
+                    memory::encode(
+                        org,
+                        Experience {
+                            cue: Cue::Scarcity,
+                            action: decision.action,
+                            valence: -0.15,
+                            salience: 0.28,
+                            tick: now,
+                            source_id: org.id,
+                            symbol: Cue::Scarcity.symbol_code() * 8 + decision.action as u16,
+                        },
+                        &self.config,
+                    );
+                }
             }
             let mut hazard_rng =
                 DetRng::new(keyed_seed(self.config.seed, now, org.id, 0x4841_5A41_5244));
@@ -149,19 +153,21 @@ impl Simulation {
                 org.threats_encountered += 1;
                 self.stats.threat_events += 1;
                 reward -= 1.0;
-                memory::encode(
-                    org,
-                    Experience {
-                        cue: Cue::Threat,
-                        action: decision.action,
-                        valence: -1.0,
-                        salience: 1.0,
-                        tick: now,
-                        source_id: org.id,
-                        symbol: Cue::Threat.symbol_code() * 8 + decision.action as u16,
-                    },
-                    &self.config,
-                );
+                if self.treatment.trace_storage {
+                    memory::encode(
+                        org,
+                        Experience {
+                            cue: Cue::Threat,
+                            action: decision.action,
+                            valence: -1.0,
+                            salience: 1.0,
+                            tick: now,
+                            source_id: org.id,
+                            symbol: Cue::Threat.symbol_code() * 8 + decision.action as u16,
+                        },
+                        &self.config,
+                    );
+                }
             }
             if self.treatment.learning {
                 let q = &mut org.q_values[decision.action as usize];
@@ -236,6 +242,9 @@ impl Simulation {
     }
 
     fn exchange_memories(&mut self) {
+        if !self.treatment.trace_storage {
+            return;
+        }
         let donors: Vec<(u64, u16, u16, f32, Option<crate::model::Memory>)> = self
             .population
             .iter()
@@ -408,6 +417,10 @@ impl Simulation {
                 o.q_values.iter().all(|v| v.is_finite()),
                 "non-finite learning state"
             );
+            ensure!(
+                self.treatment.trace_storage || o.memories.is_empty(),
+                "trace-storage-off treatment contains episodic memories"
+            );
         }
         ensure!(
             self.shared_dream_history.len() <= 20_000,
@@ -469,8 +482,10 @@ fn decide(
         }
         if treatment.learning {
             score += org.q_values[action] * 0.35;
-            let recalled = memory::recall(org, cue, tick);
-            score += recalled.action_bias[action] * 0.08;
+            if treatment.trace_storage {
+                let recalled = memory::recall(org, cue, tick);
+                score += recalled.action_bias[action] * 0.08;
+            }
         }
         score += (rng.unit_f32() - 0.5) * org.genome.exploration * 0.3;
         if score > best_score {
@@ -616,5 +631,103 @@ mod tests {
             sim.shared_dream_history[0].id
         );
         restored.validate().unwrap();
+    }
+
+    #[test]
+    fn trace_storage_off_blocks_memory_mechanisms_but_keeps_reward_learning() {
+        let mut sim = Simulation::new(
+            RunConfig {
+                population: 20,
+                dream_interval: 1,
+                exchange_interval: 1,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[31],
+        )
+        .unwrap();
+        for organism in &mut sim.population {
+            organism.genome.sociality = 0.8;
+        }
+        for _ in 0..20 {
+            sim.step();
+        }
+
+        assert!(sim.population.iter().all(|o| o.memories.is_empty()));
+        assert_eq!(sim.stats.dream_sessions, 0);
+        assert_eq!(sim.stats.dream_nodes, 0);
+        assert_eq!(sim.stats.exchange_copies, 0);
+        assert_eq!(sim.stats.shared_dream_sessions, 0);
+        assert!(sim.shared_dream_history.is_empty());
+        assert!(sim.population.iter().any(|o| o.q_values != [0.0; 5]));
+        sim.validate().unwrap();
+    }
+
+    #[test]
+    fn matched_no_trace_and_stored_unretrieved_arms_share_ecological_trajectory() {
+        let config = RunConfig {
+            seed: 5_203,
+            population: 24,
+            ..Default::default()
+        };
+        let mut no_trace = Simulation::new(config.clone(), FACTORIAL_ARMS[16]).unwrap();
+        let mut stored_unretrieved = Simulation::new(config, FACTORIAL_ARMS[0]).unwrap();
+        for _ in 0..40 {
+            no_trace.step();
+            stored_unretrieved.step();
+        }
+
+        assert!(no_trace.population.iter().all(|o| o.memories.is_empty()));
+        assert!(
+            stored_unretrieved
+                .population
+                .iter()
+                .any(|o| !o.memories.is_empty())
+        );
+        assert!(no_trace.population.iter().all(|o| o.q_values == [0.0; 5]));
+        assert!(
+            stored_unretrieved
+                .population
+                .iter()
+                .all(|o| o.q_values == [0.0; 5])
+        );
+        assert_eq!(
+            no_trace
+                .population
+                .iter()
+                .map(|o| (o.id, o.x, o.y, o.energy))
+                .collect::<Vec<_>>(),
+            stored_unretrieved
+                .population
+                .iter()
+                .map(|o| (o.id, o.x, o.y, o.energy))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn trace_storage_off_blocks_even_preexisting_exchange_candidates() {
+        let mut sim = Simulation::new(
+            RunConfig {
+                population: 2,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[18],
+        )
+        .unwrap();
+        sim.population[0].memories.push_back(crate::model::Memory {
+            id: 1,
+            cue: Cue::Resource,
+            action: 2,
+            valence: 1.0,
+            salience: 1.0,
+            created_tick: 0,
+            source_id: 0,
+            symbol: Cue::Resource.symbol_code() * 8 + 2,
+        });
+
+        sim.exchange_memories();
+
+        assert_eq!(sim.stats.exchange_copies, 0);
+        assert!(sim.population[1].memories.is_empty());
     }
 }

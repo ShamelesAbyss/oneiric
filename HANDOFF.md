@@ -2,15 +2,15 @@
 
 Updated: 2026-12-13
 
-## Repository and stable checkpoint
+## Repository and current worktree
 
-Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Original branding commits and files under `docs/brand/` remain preserved. Main is at commit `7e5f389`, tagged `v0.2.0`. The current local changes update this handoff and README with the verified release details; they have not yet been committed.
+Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main currently points to `4291f8b`. Original branding commits and files under `docs/brand/` remain preserved. The local working tree contains an uncommitted v0.3.0 research-control increment. The latest published desktop packages remain v0.2.0.
 
 Keep changes inside ONEIRIC and do not commit credentials. Honor the requested five-minute interval between build/check operations and before CI-triggering pushes. Inspect actual hosted results before reporting a push or release as successful.
 
 ## Published v0.2.0 release
 
-Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0>. Native release run [49098097867](https://github.com/ShamelesAbyss/oneiric/actions/runs/49098097867) passed for Linux x64 and Windows x64, and its publication job succeeded. The downloaded archives passed their SHA-256 sidecars. The Linux archive contains an x86-64 ELF executable; the Windows archive contains an x86-64 PE executable.
+Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0>. Native release run [49098097867](https://github.com/ShamelesAbyss/oneiric/actions/runs/49098097867) passed for Linux x64 and Windows x64, and its publication job succeeded. Downloaded archives passed SHA-256 sidecar verification. The Linux archive contains an x86-64 ELF executable; the Windows archive contains an x86-64 PE executable.
 
 | Package | Download | SHA-256 |
 | --- | --- | --- |
@@ -19,20 +19,33 @@ Release: <https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0>. Native 
 
 The earlier [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available. Its packages were also checksum-verified.
 
-## Shared-dream milestone
+## Implemented v0.3.0 research control
 
-The v0.2.0 source adds deterministic spatial group formation, bounded shared scenes, fragment contributor and source provenance, optional policy updates, serialized session history, telemetry, and a 16-condition nominal factorial design. Shared scenes require ordinary dreaming; the matching arms with dreaming disabled are inert. The math and experiment docs explain this dependency and advise analyzing shared-scene contrasts only among dreaming-enabled arms.
+The source package and model version are now `0.3.0` / `oneiric-model-0.3.0`. This increment adds a trace-storage factor to the experiment, preserving the original 16 treatment names and order before appending 16 matched no-trace-storage arms. Legacy serialized treatments default the new flag to storage enabled. Experiment archive schema is version 2.
 
-The observatory includes a shared-session view and deterministic food-linked flecks. Flecks derive from current food state, count toward the draw-instance budget, and are renderer samples rather than simulated resources. The architecture source and rendered diagram use the obsidian/ultraviolet palette.
+Trace-storage-off conditions skip event encoding, recall, replay, waking exchange, and shared-scene composition. The learning toggle remains composite: immediate reward-driven Q updates still operate when learning is enabled, while recall and trace-derived updates need stored traces. The clean three-condition comparison is limited to awake, isolated, non-shared arms: no traces/no learning; traces stored without recall or learning; traces stored with learning. The design does not separate recall from Q-value learning.
 
-## Verification
+The README, mathematical model, architecture notes, and experimental protocol describe the new factor and its structural dependencies. The GUI exposes trace storage and a 32-arm matched-seed run. CLI treatment parsing accepts all 32 codes.
 
-`cargo fmt --all -- --check` passed. `cargo test --all-targets --locked` passed all 15 tests. `cargo clippy --all-targets --locked -- -D warnings` passed. The four-seed reproducibility benchmark emitted identical fingerprints before and after a display-only limit change; timings are diagnostic only.
+## Verification status
 
-Hosted CI run [49095076955](https://github.com/ShamelesAbyss/oneiric/actions/runs/49095076955) passed on Ubuntu and Windows for source commit `c05f305`. Run [49096616153](https://github.com/ShamelesAbyss/oneiric/actions/runs/49096616153) passed on both platforms for `7e5f389`. The v0.2.0 release jobs and publish step passed in run `49098097867`.
+`cargo test --all-targets` passed all 21 tests and refreshed the lockfile for package version 0.3.0. `cargo test --all-targets --locked` also passed all 21 tests. The four-seed benchmark produced matching state fingerprints in both runs:
 
-The GUI has not been visually launched in a desktop session. CI verifies compilation, tests, and linting; it does not verify interactive visuals or physical GPU behavior.
+| Seed | State fingerprint |
+| ---: | --- |
+| 44041 | `5c0f9323fe6fe086` |
+| 44042 | `02c1ac83475eb851` |
+| 44043 | `b89c171c67b19681` |
+| 44044 | `5e15474eebda8430` |
 
-## Next research work
+`cargo clippy --all-targets --locked -- -D warnings` passed. `cargo fmt --all -- --check` and `git diff --check` passed. Hosted CI for the new commit remains pending. The GUI has not been visually launched in a desktop session.
 
-Use [the experimental-design follow-up protocol](docs/experimental-design.md) as the roadmap. The next substantial study improvements are no-memory and encoded-but-unretrieved controls, compute-matched neutral replay, yoked memory transfer, held-out hazard patterns, per-agent event logs, and per-seed distributions. Do not present current simulation outcomes as empirical findings or evidence of consciousness.
+## Next steps
+
+1. Commit and push the complete source/docs/handoff checkpoint after the requested interval. Verify Ubuntu and Windows hosted CI for its exact commit.
+2. After stable cross-platform CI, build and publish v0.3.0 only after the requested cooldown. Download both assets, verify their sidecars and binary types, and update README release links and hashes.
+3. Next research extensions: compute-matched neutral replay, held-out hazard patterns, yoked transfer, per-agent event logs, and per-seed outcome distributions. Do not claim empirical findings or consciousness.
+
+## Interpretation boundaries
+
+“Dream” means programmed offline replay over stored traces. Valence is a numeric reward proxy, not felt emotion. Shared scenes are bounded trace composition, not evidence of conscious sharing. Current findings describe only the tested code, configurations, seeds, and recorded metrics. The perspective view is a state-derived projection through eframe’s WGPU backend, not a full 3D mesh renderer or GPU physics engine.
