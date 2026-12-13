@@ -32,3 +32,15 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Build native desktop binary
         run: cargo build --release --locked
+      - name: Reproduce the complete paired layout archive
+        shell: bash
+        run: |
+          cargo run --release --locked -- chorus-sensitivity --seed 44041 --blocks 12 --output chorus-layouts-44041.json
+          cargo run --release --locked -- audit-chorus-sensitivity --input chorus-layouts-44041.json
+          printf '%s  %s\n' edb3d72d063accb80f799e69f5110308386657318a403f1fa5ab5bd99f26cebb chorus-layouts-44041.json | sha256sum --check
+      - name: Retain the exact layout evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: chorus-layouts-${{ matrix.os }}
+          path: chorus-layouts-44041.json
+          if-no-files-found: error

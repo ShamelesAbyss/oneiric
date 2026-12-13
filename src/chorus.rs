@@ -177,7 +177,10 @@ fn trace(
     })
 }
 
-fn block(seed: u64) -> anyhow::Result<Block> {
+fn block(
+    seed: u64,
+    mut layouts: Option<&mut crate::chorus_sensitivity::LayoutProbes>,
+) -> anyhow::Result<Block> {
     let config = RunConfig {
         seed,
         population: 24,
@@ -229,6 +232,8 @@ fn block(seed: u64) -> anyhow::Result<Block> {
                 (1 + tick * 64 + roster_n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
             );
             let mut trials: Vec<Trial> = Vec::with_capacity(ARMS.len());
+            let mut layout_probes =
+                Vec::with_capacity(if layouts.is_some() { ARMS.len() } else { 0 });
             for (shared_mode, learn) in ARMS {
                 let mut after = pre.clone();
                 let arm = RunConfig {
@@ -254,6 +259,18 @@ fn block(seed: u64) -> anyhow::Result<Block> {
                     seed: heldout_seed,
                     ..config.clone()
                 };
+                if layouts.is_some() {
+                    let [a, b, c] = crate::chorus_sensitivity::LAYOUTS;
+                    let experiment = |layout: crate::chorus_sensitivity::Layout| {
+                        let w = layout.world(
+                            heldout.world_width,
+                            heldout.world_height,
+                            heldout.seed,
+                        )?;
+                        Ok::<Probe, anyhow::Error>(probe_in_world(after.clone(), &heldout, tick, w))
+                    };
+                    layout_probes.push([experiment(a)?, experiment(b)?, experiment(c)?]);
+                }
                 trials.push(Trial {
                     mode: shared_mode,
                     updates_enabled: learn,
@@ -288,6 +305,15 @@ fn block(seed: u64) -> anyhow::Result<Block> {
                 trials[3].probe == trials[4].probe,
                 "frozen negative control changed"
             );
+            if let Some(layouts) = layouts.as_deref_mut() {
+                let paired = layout_probes
+                    .try_into()
+                    .map_err(|_| anyhow::anyhow!("missing paired layout arm"))?;
+                ensure!(
+                    layouts.insert(roster.id, paired).is_none(),
+                    "duplicate roster id"
+                );
+            }
             groups.push(Group {
                 id: roster.id,
                 tick,
@@ -374,22 +400,47 @@ pub(crate) fn contrasts_for(seed: u64, blocks: &[Block]) -> Vec<Contrast> {
 }
 
 pub fn run(seed: u64, count: u8) -> anyhow::Result<Archive> {
+    run_impl(seed, count, false).map(|(archive, _)| archive)
+}
+
+pub(crate) fn run_with_layouts(
+    seed: u64,
+    count: u8,
+) -> anyhow::Result<(Archive, Vec<crate::chorus_sensitivity::LayoutProbes>)> {
+    run_impl(seed, count, true)
+}
+
+fn run_impl(
+    seed: u64,
+    count: u8,
+    collect_layouts: bool,
+) -> anyhow::Result<(Archive, Vec<crate::chorus_sensitivity::LayoutProbes>)> {
     ensure!(
         (4..=24).contains(&count),
         "chorus requires 4–24 seed blocks"
     );
-    let blocks: Vec<_> = (0..u64::from(count))
-        .map(|i| block(seed.wrapping_add((i * 4096).wrapping_mul(0x9e37_79b9_7f4a_7c15))))
-        .collect::<anyhow::Result<_>>()?;
+    let mut blocks = Vec::with_capacity(count.into());
+    let mut probes = Vec::new();
+    for i in 0..u64::from(count) {
+        let pair_seed = seed.wrapping_add((i * 4096).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut layout = BTreeMap::new();
+        blocks.push(block(pair_seed, collect_layouts.then_some(&mut layout))?);
+        if collect_layouts {
+            probes.push(layout);
+        }
+    }
     let contrasts = contrasts_for(seed, &blocks);
-    Ok(Archive {
-        schema_version: 1,
-        model_version: crate::MODEL_VERSION.to_owned(),
-        rng_version: crate::RNG_VERSION.to_owned(),
-        seed,
-        blocks,
-        contrasts,
-    })
+    Ok((
+        Archive {
+            schema_version: 1,
+            model_version: crate::MODEL_VERSION.to_owned(),
+            rng_version: crate::RNG_VERSION.to_owned(),
+            seed,
+            blocks,
+            contrasts,
+        },
+        probes,
+    ))
 }
 
 #[cfg(test)]

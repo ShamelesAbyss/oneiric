@@ -85,6 +85,20 @@ enum Command {
         #[arg(long, default_value = "oneiric_chorus.json")]
         output: PathBuf,
     },
+    /// Probe the same Chorus arms under three prespecified resource and hazard layouts.
+    ChorusSensitivity {
+        #[arg(long, default_value_t = 44_041)]
+        seed: u64,
+        #[arg(long, default_value_t = 12)]
+        blocks: u8,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Re-run the layout protocol and require identical archive bytes.
+    AuditChorusSensitivity {
+        #[arg(long)]
+        input: PathBuf,
+    },
     /// Audit a paired study archive without changing it.
     AuditStudy {
         #[arg(long)]
@@ -276,6 +290,32 @@ fn main() -> anyhow::Result<()> {
                 archive.blocks.len(),
                 output.display()
             );
+            Ok(())
+        }
+        Some(Command::ChorusSensitivity {
+            seed,
+            blocks,
+            output,
+        }) => {
+            let archive = oneiric::chorus_sensitivity::run(seed, blocks)?;
+            persistence::save_chorus_sensitivity(&output, &archive)
+                .context("save layout sensitivity archive")?;
+            for context in &archive.contexts {
+                for contrast in &context.contrasts {
+                    let [low, high] = contrast.bootstrap_95;
+                    println!(
+                        "{:?}: {}: {:+.6}, exploratory 95% [{:+.6}, {:+.6}]",
+                        context.layout, contrast.name, contrast.mean, low, high
+                    );
+                }
+            }
+            println!("Saved paired layout archive to {}", output.display());
+            Ok(())
+        }
+        Some(Command::AuditChorusSensitivity { input }) => {
+            let bytes = persistence::read_study_bytes(&input).context("read layout archive")?;
+            oneiric::chorus_sensitivity::replay(&bytes)?;
+            println!("Independent layout replay matched byte-for-byte.");
             Ok(())
         }
         Some(Command::AuditStudy { input, replay }) => {

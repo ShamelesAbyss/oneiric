@@ -4,6 +4,7 @@
 mod aetherium;
 pub mod chorus;
 pub mod chorus_observatory;
+pub mod chorus_sensitivity;
 pub mod collective;
 pub mod counterfactual;
 pub mod dream;

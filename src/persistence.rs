@@ -48,6 +48,15 @@ impl<W: Write> Write for BoundedWriter<W> {
 }
 
 fn atomic_json<T: Serialize>(path: &Path, payload: &T, limit: u64) -> anyhow::Result<()> {
+    write_json(path, payload, limit, true)
+}
+
+fn write_json<T: Serialize>(
+    path: &Path,
+    payload: &T,
+    limit: u64,
+    replace: bool,
+) -> anyhow::Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -64,7 +73,11 @@ fn atomic_json<T: Serialize>(path: &Path, payload: &T, limit: u64) -> anyhow::Re
         writer.flush()?;
     }
     temp.as_file().sync_all()?;
-    temp.persist(path)?;
+    if replace {
+        temp.persist(path)?;
+    } else {
+        temp.persist_noclobber(path)?;
+    }
     // Keep the directory entry durable on Unix as well as the file contents.
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;
@@ -128,6 +141,13 @@ pub fn save_study(path: impl AsRef<Path>, archive: &crate::study::Archive) -> an
 
 pub fn save_chorus(path: impl AsRef<Path>, archive: &crate::chorus::Archive) -> anyhow::Result<()> {
     atomic_json(path.as_ref(), archive, STUDY_BYTES)
+}
+
+pub fn save_chorus_sensitivity(
+    path: impl AsRef<Path>,
+    archive: &crate::chorus_sensitivity::Archive,
+) -> anyhow::Result<()> {
+    write_json(path.as_ref(), archive, STUDY_BYTES, false)
 }
 
 pub fn read_study_bytes(path: impl AsRef<Path>) -> anyhow::Result<Vec<u8>> {
