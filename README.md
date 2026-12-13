@@ -139,12 +139,12 @@ The benchmark uses fixed seeds and prints state fingerprints separately from mea
 
 Checkpoint loading requires a matching model version. No automatic migration from earlier model versions is provided.
 
-GitHub Actions verifies Linux and Windows builds. Release tags build a Windows x64 package and a Linux x64 tarball, each with a SHA-256 sidecar. The [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) contains the initial published packages:
+GitHub Actions verifies Linux and Windows builds. Release tags package the x64 desktop executable for each platform and publish a SHA-256 sidecar. The [v0.2.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.2.0) was published by successful [native release run 49098097867](https://github.com/ShamelesAbyss/oneiric/actions/runs/49098097867):
 
-- [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-linux-x64.tar.gz) · [SHA-256](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-linux-x64.tar.gz.sha256)
-- [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-windows-x64.zip) · [SHA-256](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.1.0/oneiric-windows-x64.zip.sha256)
+- [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-linux-x64.tar.gz.sha256) · `0caee4915e2b40eb5bebadd268b22df2696d90bc1962f297bc9db66519e7fac4`
+- [Windows x64 ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip) · [SHA-256 sidecar](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.2.0/oneiric-windows-x64.zip.sha256) · `d4ce94e312b44712869a979ee44141f4a5c5200fda90cc5de8577e60ac394068`
 
-The shared-dream source checkpoint is on `main` at commit `c05f305`. Its [Ubuntu and Windows CI run](https://github.com/ShamelesAbyss/oneiric/actions/runs/49095076955) passed. The v0.1.0 packages above do not include this source update; a v0.2.0 binary release is pending.
+Both downloads passed sidecar verification. The archives contain an x86-64 Linux ELF executable and an x86-64 Windows PE executable. The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.1.0) remains available.
 
 ## Project files
 
