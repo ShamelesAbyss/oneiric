@@ -4,6 +4,7 @@
 pub mod dream;
 pub mod experiment;
 pub mod gui;
+mod gui_worker;
 pub mod memory;
 pub mod model;
 pub mod observatory;
@@ -13,5 +14,5 @@ pub mod shared_dream;
 pub mod sim;
 pub mod world;
 
-pub const MODEL_VERSION: &str = "oneiric-model-equilibrium-2";
+pub const MODEL_VERSION: &str = "oneiric-model-equilibrium-3";
 pub const RNG_VERSION: &str = "oneiric-splitmix64-v1";

@@ -121,6 +121,7 @@ mod tests {
             memories: VecDeque::new(),
             q_values: [0.0; 5],
             last_action: 0,
+            waking_action_counts: [0; 5],
             food_collected: 0,
             threats_encountered: 0,
         }

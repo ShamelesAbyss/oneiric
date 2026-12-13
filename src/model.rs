@@ -95,6 +95,7 @@ pub struct Organism {
     pub memories: VecDeque<Memory>,
     pub q_values: [f32; ACTION_COUNT],
     pub last_action: u8,
+    pub waking_action_counts: [u32; ACTION_COUNT],
     pub food_collected: u32,
     pub threats_encountered: u32,
 }

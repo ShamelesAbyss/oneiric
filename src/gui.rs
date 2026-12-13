@@ -1,7 +1,7 @@
 use crate::experiment::{self, ExperimentArchive};
+use crate::gui_worker::{Command as WorldCommand, Snapshot, Worker};
 use crate::model::{FACTORIAL_ARMS, RunConfig, Treatment};
 use crate::observatory;
-use crate::persistence;
 use crate::rng::{DetRng, keyed_seed};
 use crate::sim::Simulation;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
@@ -33,13 +33,16 @@ pub fn launch() -> anyhow::Result<()> {
     eframe::run_native(
         "ONEIRIC · Artificial Dream Architecture",
         options,
-        Box::new(|cc| Ok(Box::new(OneiricApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(OneiricApp::new(cc)?))),
     )?;
     Ok(())
 }
 
 struct OneiricApp {
-    sim: Simulation,
+    sim: Snapshot,
+    worker: Worker,
+    worker_available: bool,
+    next_seed: u64,
     view: View,
     dimension: Dimension,
     running: bool,
@@ -65,14 +68,18 @@ struct OneiricApp {
 }
 
 impl OneiricApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
         cc.egui_ctx.set_pixels_per_point(1.0);
         let _ = cc.wgpu_render_state.as_ref();
         let config = RunConfig::default();
         let sim = Simulation::new(config, FACTORIAL_ARMS[7])
             .expect("default simulation configuration is valid");
-        Self {
+        let (worker, sim) = Worker::spawn(sim)?;
+        Ok(Self {
+            next_seed: sim.config.seed,
             sim,
+            worker,
+            worker_available: true,
             view: View::Waking,
             dimension: Dimension::TwoD,
             running: false,
@@ -95,23 +102,49 @@ impl OneiricApp {
             path: "oneiric_checkpoint.json".to_owned(),
             notice: "Ready · deterministic seed 44041".to_owned(),
             wgpu_active: cc.wgpu_render_state.is_some(),
-        }
+        })
+    }
+
+    fn submit(&mut self, command: WorldCommand) -> bool {
+        self.worker_available && self.worker.submit(command, self.selected_id)
     }
 
     fn restart(&mut self, treatment: Treatment) {
-        match Simulation::new(self.sim.config.clone(), treatment) {
-            Ok(sim) => {
-                self.sim = sim;
-                self.selected_id = None;
-                self.accumulator = 0.0;
-                self.experiment = None;
-                self.notice = format!(
-                    "New run · seed {} · {}",
-                    self.sim.config.seed,
-                    treatment.code()
-                );
+        if self.submit(WorldCommand::Reset {
+            seed: self.next_seed,
+            treatment,
+        }) {
+            self.running = false;
+            self.accumulator = 0.0;
+        }
+    }
+
+    fn poll_worker(&mut self) {
+        if !self.worker_available {
+            return;
+        }
+        match self.worker.try_reply() {
+            Ok(Some(reply)) => {
+                self.sim = reply.snapshot;
+                if let Some(notice) = reply.notice {
+                    self.notice = notice;
+                }
+                if reply.replaced_world {
+                    self.selected_id = None;
+                    self.accumulator = 0.0;
+                    self.next_seed = self.sim.config.seed;
+                }
+                if self.sim.tick >= crate::model::MAX_TICKS {
+                    self.running = false;
+                }
             }
-            Err(e) => self.notice = format!("Restart failed: {e}"),
+            Ok(None) => (),
+            Err(_) => {
+                self.worker_available = false;
+                self.running = false;
+                self.notice =
+                    "Simulation worker disconnected; showing the last captured state.".into();
+            }
         }
     }
 
@@ -175,9 +208,14 @@ impl OneiricApp {
             ui.label(egui::RichText::new("OBSERVATORY CONTROLS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(if self.running { "Ⅱ  PAUSE" } else { "▶  RUN" }).clicked() { self.running = !self.running; }
-                if ui.button("STEP").clicked() { self.sim.step(); }
-                if ui.button("RESET").clicked() { self.restart(self.sim.treatment); }
+                let ready = self.worker_available && !self.worker.busy();
+                let can_advance = self.sim.tick < crate::model::MAX_TICKS;
+                if ui.add_enabled(self.worker_available && can_advance, egui::Button::new(if self.running { "Ⅱ  PAUSE" } else { "▶  RUN" })).clicked() {
+                    self.running = !self.running;
+                    self.accumulator = 0.0;
+                }
+                if ui.add_enabled(ready && can_advance, egui::Button::new("STEP")).clicked() { self.submit(WorldCommand::Advance(1)); }
+                if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment); }
             });
             ui.add_space(6.0);
             ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
@@ -186,12 +224,14 @@ impl OneiricApp {
             ui.separator();
             ui.label(egui::RichText::new("FACTORIAL CONDITIONS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             let mut arm_idx = FACTORIAL_ARMS.iter().position(|a| a.code() == self.sim.treatment.code()).unwrap_or(7);
+            ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
             egui::ComboBox::from_id_salt("arm_select").selected_text(self.sim.treatment.code())
                 .width(275.0).show_ui(ui, |ui| {
                     for (i, arm) in FACTORIAL_ARMS.iter().enumerate() {
                         ui.selectable_value(&mut arm_idx, i, arm.code());
                     }
                 });
+            });
             if FACTORIAL_ARMS[arm_idx].code() != self.sim.treatment.code() {
                 self.restart(FACTORIAL_ARMS[arm_idx]);
             }
@@ -226,16 +266,23 @@ impl OneiricApp {
             ui.separator();
             ui.label(egui::RichText::new("PERSISTENCE · GPU BUDGET").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.horizontal(|ui| { ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(195.0));
-                if ui.button("SAVE").clicked() { self.notice = match persistence::save_checkpoint(&self.path, &self.sim) { Ok(()) => format!("Checkpoint saved · {}", self.path), Err(e) => format!("Save failed: {e}") }; }
-                if ui.button("LOAD").clicked() { self.notice = match persistence::load_checkpoint(&self.path) { Ok(sim) => { self.sim = sim; format!("Checkpoint loaded · tick {}", self.sim.tick) }, Err(e) => format!("Load failed: {e}") }; }
+                let ready = self.worker_available && !self.worker.busy();
+                if ui.add_enabled(ready, egui::Button::new("SAVE")).clicked() {
+                    self.submit(WorldCommand::Save(self.path.clone().into()));
+                }
+                if ui.add_enabled(ready, egui::Button::new("LOAD")).clicked()
+                    && self.submit(WorldCommand::Load(self.path.clone().into())) {
+                    self.running = false;
+                    self.accumulator = 0.0;
+                }
             });
             ui.add(egui::Slider::new(&mut self.instance_budget, 256..=32_768).logarithmic(true).text("draw-instance budget"));
-            ui.add(egui::DragValue::new(&mut self.sim.config.seed).prefix("seed "));
+            ui.add(egui::DragValue::new(&mut self.next_seed).prefix("next reset seed "));
             ui.add_space(8.0);
             ui.separator();
             ui.label(egui::RichText::new("LIVE INSTRUMENTATION").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.label(format!("organisms    {:>6}", self.sim.population.len()));
-            ui.label(format!("memory traces {:>6}", self.sim.population.iter().map(|o| o.memories.len()).sum::<usize>()));
+            ui.label(format!("memory traces {:>6}", self.sim.memory_count));
             ui.label(format!("dream nodes  {:>6}", self.sim.stats.dream_nodes));
             ui.label(format!("recursive    {:>6}", self.sim.stats.recursive_nodes));
             ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
@@ -444,7 +491,11 @@ impl OneiricApp {
             let _ = depth;
             organism_count += 1;
         }
-        let (_, total) = observatory::render_budget(&self.sim, self.instance_budget);
+        let (_, total) = observatory::render_counts(
+            &self.sim.world,
+            self.sim.population.len(),
+            self.instance_budget,
+        );
         let drawn = tile_count + particle_count + organism_count;
         painter.text(
             rect.left_top() + Vec2::new(14.0, 12.0),
@@ -1061,22 +1112,21 @@ impl eframe::App for OneiricApp {
                 / (self.recent_frame_ms.iter().sum::<f32>() / self.recent_frame_ms.len() as f32)
                     .max(0.1);
         }
-        if self.running {
-            self.accumulator += dt * self.speed;
-            let mut steps = 0;
-            while self.accumulator >= 1.0 && steps < 12 {
-                self.sim.step();
-                self.accumulator -= 1.0;
-                steps += 1;
-            }
-            if steps == 12 && self.accumulator > 8.0 {
-                self.accumulator = 8.0;
-            }
-        }
+        self.poll_worker();
         self.poll_experiment();
         self.topbar(ctx);
         self.left_controls(ctx);
         self.draw_main(ctx);
+        if self.running {
+            self.accumulator = (self.accumulator + dt * self.speed).min(4.0);
+            let steps = self.accumulator.floor() as u8;
+            if steps > 0 && self.submit(WorldCommand::Advance(steps)) {
+                self.accumulator -= f32::from(steps);
+            }
+        }
+        if self.sim.focus != self.selected_id {
+            self.submit(WorldCommand::Inspect);
+        }
         self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
         ctx.request_repaint_after(Duration::from_millis(16));
     }
@@ -1115,7 +1165,7 @@ fn cue_name(c: crate::model::Cue) -> &'static str {
 }
 
 fn projected_positions(
-    sim: &Simulation,
+    sim: &Snapshot,
     rect: Rect,
     dimension: Dimension,
     yaw: f32,

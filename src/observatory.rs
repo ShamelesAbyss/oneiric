@@ -61,10 +61,17 @@ fn palette(i: usize) -> &'static str {
 
 /// Count only draw-eligible records; caps visual instance work without mutating simulation state.
 pub fn render_budget(sim: &Simulation, max_instances: usize) -> (usize, usize) {
-    let total = sim.population.len()
-        + sim.world.food.len()
-        + sim
-            .world
+    render_counts(&sim.world, sim.population.len(), max_instances)
+}
+
+pub(crate) fn render_counts(
+    world: &crate::world::World,
+    population: usize,
+    max_instances: usize,
+) -> (usize, usize) {
+    let total = population
+        + world.food.len()
+        + world
             .food
             .iter()
             .map(|&food| food_particle_count(food))

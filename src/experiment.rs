@@ -12,6 +12,10 @@ pub struct Outcome {
     pub food_per_initial_agent: f32,
     pub threat_events_per_initial_agent: f32,
     pub genome_trait_bins: usize,
+    /// Between-organism divergence of observed waking action distributions among survivors.
+    /// Excludes newborns with no observations; None when fewer than two survive with observations.
+    pub survivor_waking_action_divergence: Option<f64>,
+    pub survivors_with_waking_actions: usize,
     pub extinction_tick: Option<u64>,
     pub omitted_lineage_records: u64,
     pub mean_memory_count_survivors: f32,
@@ -144,9 +148,46 @@ pub fn run_factorial(mut config: RunConfig, replicates: u32) -> anyhow::Result<E
         });
     }
     config.seed = base_seed;
-    Ok(ExperimentArchive { schema_version: 4, model_version: crate::MODEL_VERSION.to_owned(),
+    Ok(ExperimentArchive { schema_version: 5, model_version: crate::MODEL_VERSION.to_owned(),
         rng_version: crate::RNG_VERSION.to_owned(), config, replicates: all,
         scientific_note: "Outcomes describe this programmed simulation only. No empirical or consciousness claim is implied.".to_owned() })
+}
+
+/// Generalized Jensen–Shannon divergence normalized by the five-action log ceiling.
+/// Every observed survivor has equal weight, independently of age.
+fn waking_action_divergence(pop: &[crate::model::Organism]) -> (Option<f64>, usize) {
+    use crate::model::ACTION_COUNT;
+    fn entropy(p: &[f64]) -> f64 {
+        -p.iter()
+            .filter(|&&x| x > 0.0)
+            .map(|&x| x * x.ln())
+            .sum::<f64>()
+    }
+    let mut count = 0;
+    let mut entropy_sum = 0.0;
+    let mut mean = [0.0; ACTION_COUNT];
+    for organism in pop {
+        let counts = organism.waking_action_counts;
+        let total: u64 = counts.iter().map(|&n| u64::from(n)).sum();
+        if total == 0 {
+            continue;
+        }
+        let frequencies = counts.map(|n| f64::from(n) / total as f64);
+        for (sum, probability) in mean.iter_mut().zip(frequencies) {
+            *sum += probability;
+        }
+        entropy_sum += entropy(&frequencies);
+        count += 1;
+    }
+    if count < 2 {
+        return (None, count);
+    }
+    for probability in &mut mean {
+        *probability /= count as f64;
+    }
+    let value = ((entropy(&mean) - entropy_sum / count as f64) / (ACTION_COUNT as f64).ln())
+        .clamp(0.0, 1.0);
+    (Some(value), count)
 }
 
 pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
@@ -195,6 +236,8 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         .saturating_add(sim.stats.dream_nodes)
         .saturating_add(sim.stats.exchange_copies)
         .saturating_add(sim.stats.shared_dream_fragments);
+    let (survivor_waking_action_divergence, survivors_with_waking_actions) =
+        waking_action_divergence(&sim.population);
     Outcome {
         population_final: sim.population.len(),
         survival_fraction: founder_survivors / n,
@@ -202,6 +245,8 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
         food_per_initial_agent: sim.stats.food_units as f32 / n,
         threat_events_per_initial_agent: sim.stats.threat_events as f32 / n,
         genome_trait_bins: diversity.len(),
+        survivor_waking_action_divergence,
+        survivors_with_waking_actions,
         extinction_tick: sim.stats.extinction_tick,
         omitted_lineage_records: sim.omitted_lineage_records(),
         mean_memory_count_survivors: mean_memories,
@@ -222,6 +267,50 @@ pub fn summarize(sim: &Simulation, runtime_micros: u128) -> Outcome {
 mod tests {
     use super::*;
     use crate::model::FACTORIAL_ARMS;
+
+    #[test]
+    fn observed_action_divergence_distinguishes_identical_and_separated_policies() {
+        let mut sim = Simulation::new(
+            RunConfig {
+                population: 3,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[0],
+        )
+        .unwrap();
+        assert_eq!(waking_action_divergence(&sim.population), (None, 0));
+        sim.population[0].waking_action_counts = [10, 0, 0, 0, 0];
+        assert_eq!(waking_action_divergence(&sim.population), (None, 1));
+        sim.population[1].waking_action_counts = [80, 0, 0, 0, 0];
+        assert_eq!(waking_action_divergence(&sim.population), (Some(0.0), 2));
+        sim.population[1].waking_action_counts = [0, 80, 0, 0, 0];
+        let (divergence, n) = waking_action_divergence(&sim.population);
+        assert_eq!(n, 2);
+        assert!((divergence.unwrap() - 2.0_f64.ln() / 5.0_f64.ln()).abs() < 1e-12);
+
+        let mut live = Simulation::new(
+            RunConfig {
+                population: 12,
+                ..Default::default()
+            },
+            FACTORIAL_ARMS[0],
+        )
+        .unwrap();
+        for _ in 0..5 {
+            live.step();
+        }
+        live.validate().unwrap();
+        assert!(
+            live.population
+                .iter()
+                .all(|o| o.waking_action_counts.iter().sum::<u32>() == o.age)
+        );
+        assert!(
+            summarize(&live, 0)
+                .survivor_waking_action_divergence
+                .is_some()
+        );
+    }
 
     #[test]
     fn factorial_limits_apply_to_the_whole_campaign_before_startup() {
@@ -367,7 +456,7 @@ mod tests {
         };
         let a = run_factorial(cfg.clone(), 1).unwrap();
         let b = run_factorial(cfg, 1).unwrap();
-        assert_eq!(a.schema_version, 4);
+        assert_eq!(a.schema_version, 5);
         assert_eq!(a.replicates[0].arms.len(), 32);
         for (aa, bb) in a.replicates[0].arms.iter().zip(&b.replicates[0].arms) {
             assert_eq!(aa.code, bb.code);

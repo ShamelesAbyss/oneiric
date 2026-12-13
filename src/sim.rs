@@ -69,6 +69,7 @@ impl Simulation {
                 memories: Default::default(),
                 q_values: [0.0; ACTION_COUNT],
                 last_action: 0,
+                waking_action_counts: [0; 5],
                 food_collected: 0,
                 threats_encountered: 0,
             });
@@ -122,6 +123,7 @@ impl Simulation {
             org.y = decision.y;
             org.age = org.age.saturating_add(1);
             org.last_action = decision.action;
+            org.waking_action_counts[decision.action as usize] += 1;
             let cell = self.world.index(org.x, org.y);
             org.energy -= BASAL_ENERGY;
             let mut reward = -BASAL_ENERGY;
@@ -367,6 +369,7 @@ impl Simulation {
                 memories: Default::default(),
                 q_values: [0.0; ACTION_COUNT],
                 last_action: 0,
+                waking_action_counts: [0; 5],
                 food_collected: 0,
                 threats_encountered: 0,
             });
@@ -538,6 +541,11 @@ impl Simulation {
                     .all(|v| (0.0..=1.0).contains(v))
                     && o.q_values.iter().all(|v| (-4.0..=4.0).contains(v))
                     && (o.last_action as usize) < ACTION_COUNT
+                    && o.waking_action_counts
+                        .iter()
+                        .map(|&n| u64::from(n))
+                        .sum::<u64>()
+                        == u64::from(o.age)
                     && o.memories.iter().all(|m| (m.action as usize) < ACTION_COUNT
                         && m.valence.is_finite()
                         && m.salience.is_finite()

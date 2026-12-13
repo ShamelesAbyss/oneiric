@@ -117,3 +117,23 @@ A bounded write uses an exclusive temporary file in the destination directory,
 flushes and synchronizes it, then replaces the requested output path. On Unix,
 the parent directory is synchronized as well. A failed serialization or size
 check does not overwrite a previous checkpoint.
+
+### Live instrumentation and observed action distributions
+
+The next checkpoint, `oneiric-model-equilibrium-3` (archive schema 5), keeps
+the same bounded envelope. The native window now schedules a maximum of one
+background command at a time: step batches, save, load, reset, and focus
+inspection. It paints an owned display snapshot rather than waiting on a lock
+or advancing the simulation. The snapshot includes only the focused specimen's
+episode and replay detail. Save still serializes the full, worker-owned state.
+The seed control applies on reset so it cannot accidentally alter the RNG of an
+in-progress specimen or make its checkpoint inconsistent with its habitat.
+
+Each living organism records a five-bin histogram of actual waking actions for
+its lifetime. The archive reports the number of observed survivors and
+`[H(mean p_i) − mean H(p_i)] / log(5)` across their empirical action
+distributions, giving each eligible survivor equal weight. Fewer than two
+survivors with actions produces `null`, not zero. This is action-distribution
+divergence among survivors; it is not a general behavioral diversity score, a
+measurement of dead organisms, or evidence that a treatment improves behavior.
+The genetic trait count is separately labeled `genome_trait_bins`.
