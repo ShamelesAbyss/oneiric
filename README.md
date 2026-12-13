@@ -1,12 +1,14 @@
 # ONEIRIC
 
-![ONEIRIC mark](assets/oneiric-mark.svg)
+![ONEIRIC: The Dream Engine](docs/brand/oneiric-banner.svg)
 
 **Experimental Artificial Dream Architecture**
 
 ONEIRIC is a native Rust artificial-life laboratory. It simulates a resource-limited ecology, bounded event memories, offline replay, threat rehearsal, waking memory exchange, and group dream scenes assembled from nearby organisms’ memories. The eframe observatory uses WGPU rendering. No external AI service is required.
 
 This is a programmed software model, not a theory of biological sleep. “Dreaming” means bounded operations over stored event records. Valence is a numeric reward proxy. The model does not measure subjective experience or consciousness.
+
+[Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md)
 
 ## Run the observatory
 
