@@ -1,0 +1,130 @@
+name: Ridge Observatory v0.5.0 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ridge-release.yml'
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: v0.5.0
+  ONEIRIC_SOURCE: ${{ github.sha }}
+
+jobs:
+  verify:
+    if: github.event.before == '39e48b03d3cb2d16d9e29f05c97f6717104bdaf8'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    if: github.event.before == '39e48b03d3cb2d16d9e29f05c97f6717104bdaf8'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    env:
+      RAYON_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux window-system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev xvfb xauth x11-utils mesa-vulkan-drivers imagemagick
+      - name: Build locked native packages
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Verify extracted Linux executable and WGPU startup
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          test -r "$VK_DRIVER_FILES"
+          xvfb-run -a -s '-screen 0 1680x1080x24' python tools/qualify_package.py \
+            --binary target/${{ matrix.target }}/release/oneiric --platform linux-x64 \
+            --version "${RELEASE_TAG#v}" --source-sha "$ONEIRIC_SOURCE" --out dist --require-linux-desktop
+      - name: Verify extracted Windows executable and WGPU startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python tools/qualify_package.py --binary target/${{ matrix.target }}/release/oneiric.exe --platform windows-x64 --version ($env:RELEASE_TAG.Substring(1)) --source-sha $env:ONEIRIC_SOURCE --out dist --require-windows-desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ridge-release-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [verify, package]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ridge-release-*
+          path: received
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: ridge-evidence-native-linux
+          path: evidence
+      - name: Independently validate both packages and index release files
+        run: |
+          python tools/index_candidates.py received verified-index
+          python tools/ridge_release_payload.py received verified-index evidence release_payload
+          (cd release_payload && sha256sum --strict -c SHA256SUMS)
+      - name: Publish only the exact qualified commit and verified assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ONEIRIC_SOURCE"
+          test "$(git ls-remote --heads origin refs/heads/main | cut -f1)" = "$ONEIRIC_SOURCE"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Refusing to replace any existing release" >&2
+            exit 1
+          fi
+          if test -z "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$ONEIRIC_SOURCE" >/dev/null
+          fi
+          test "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$ONEIRIC_SOURCE"
+          gh release create "$RELEASE_TAG" release_payload/* --verify-tag --draft \
+            --title "ONEIRIC v0.5.0 | Ridge Observatory" --notes-file docs/releases/v0.5.0.md
+          mkdir redownload
+          gh release download "$RELEASE_TAG" --dir redownload
+          for file in release_payload/*; do cmp "$file" "redownload/${file##*/}"; done
+          (cd redownload && sha256sum --strict -c SHA256SUMS)
+          test "$(git ls-remote --heads origin refs/heads/main | cut -f1)" = "$ONEIRIC_SOURCE"
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease \
+            --jq '[.tagName,.isDraft,.isPrerelease] | @tsv' | grep -Fx "$(printf '%s\tfalse\tfalse' "$RELEASE_TAG")"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+      - name: Retire only the approved merged branch tips
+        shell: bash
+        run: bash tools/retire_ridge_branches.sh

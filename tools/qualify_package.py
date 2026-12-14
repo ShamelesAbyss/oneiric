@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import tomllib
 import zipfile
 
 
@@ -199,11 +200,16 @@ def main():
     p.add_argument("--binary", type=Path, required=True)
     p.add_argument("--platform", choices=["linux-x64", "windows-x64"], required=True)
     p.add_argument("--source-sha", required=True)
-    p.add_argument("--version", default="0.4.0")
+    p.add_argument("--version", help="expected Cargo version; inferred from Cargo.toml by default")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--require-linux-desktop", action="store_true")
     p.add_argument("--require-windows-desktop", action="store_true")
     args = p.parse_args()
+    with Path("Cargo.toml").open("rb") as cargo:
+        source_version = tomllib.load(cargo)["package"]["version"]
+    if args.version is not None and args.version != source_version:
+        raise ValueError("requested version differs from the source package")
+    args.version = source_version
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
         raise ValueError("expected an exact source SHA")
     checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -229,7 +235,7 @@ def main():
             "README.md": Path("README.md"),
             "LICENSE": Path("LICENSE"),
             name: Path("docs/releases/native-acceptance.md"),
-            "RELEASE-NOTES.md": Path("docs/releases/v0.4.0.md"),
+            "RELEASE-NOTES.md": Path("docs/releases") / f"v{args.version}.md",
         }
         for path in sorted(Path("docs").rglob("*")):
             if path.is_file():

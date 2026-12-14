@@ -1,10 +1,12 @@
 # ONEIRIC handoff
 
-Updated: 2026-12-13
+Updated: 2026-12-14
 
-## Repository and current worktree
+## Repository and release checkpoint
 
-Worktree: `/home/ubuntu/oneiric`, branch `main`. The public repository is <https://github.com/ShamelesAbyss/oneiric>. Main and the annotated `v0.3.0` tag point to `34572131ed91b406f0c5adba9e7d5fc02c6e25a5`. Original branding commits and files under `docs/brand/` remain preserved. README and handoff edits recording the verified v0.3.0 release are local and not yet committed.
+Use branch `main` of the public <https://github.com/ShamelesAbyss/oneiric>. The v0.5.0 Ridge Observatory checkpoint includes [release notes](docs/releases/v0.5.0.md), [Ridge Check methodology](docs/research/ridge-confirmation.md), and the native evidence desk. The distribution manifest provides the exact source SHA, per-platform package qualification, and checksums. The original branding and historical releases remain preserved.
+
+The notes below document historical v0.3.0 validation, not the current main checkout.
 
 Keep changes inside ONEIRIC and do not commit credentials. Honor the requested five-minute interval between build/check operations and before CI-triggering pushes. Inspect actual hosted results before reporting a push or release as successful.
 
