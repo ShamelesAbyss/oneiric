@@ -2,6 +2,24 @@
 
 Updated: 2026-12-14
 
+## Owner stop condition
+
+Publish v0.6.0 and its notes as latest stable, verify packages/checksums, then pause.
+The owner explicitly requested stopping local ONEIRIC windows. Do not launch more
+local observation or profiling windows or continue campaign work after publication
+without a new request.
+
+## Living Dreamscape work
+
+The current campaign adds procedural read-only phenotypes, stable-ID interpolation,
+field layers, inspectable telemetry and memories, selectable retained ancestry,
+and a measured small-cohort dispatch/donor-search optimization. Model and archive
+versions remain unchanged. See `docs/living-dreamscape-audit.md` for measurements
+and scope. The owner additionally reported RUN side-display jumping; its cause was
+the field-packet row disappearing for one update whenever the texture cache was
+invalidated. That row is now permanent and live instrument geometry is regression
+covered. Do not reintroduce data-dependent row presence in the RUN rail.
+
 ## Repository and release checkpoint
 
 Use branch `main` of the public <https://github.com/ShamelesAbyss/oneiric>. The v0.5.0 Ridge Observatory checkpoint includes [release notes](docs/releases/v0.5.0.md), [Ridge Check methodology](docs/research/ridge-confirmation.md), and the native evidence desk. The distribution manifest provides the exact source SHA, per-platform package qualification, and checksums. The original branding and historical releases remain preserved.

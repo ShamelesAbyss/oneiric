@@ -4,3 +4,6 @@ oneiric_checkpoint.json
 oneiric_experiment.json
 oneiric_population.svg
 results/
+
+__pycache__/
+*.pyc

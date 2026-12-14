@@ -1,0 +1,25 @@
+founders,width,height,quality,active,final_tick,living,wgpu_backend
+64,1920,1080,low,False,0,64,Vulkan / RTX 4070 Laptop
+64,1920,1080,low,True,18,64,Vulkan / RTX 4070 Laptop
+64,1920,1080,high,False,0,64,Vulkan / RTX 4070 Laptop
+64,1920,1080,high,True,17,64,Vulkan / RTX 4070 Laptop
+64,2560,1440,low,False,0,64,Vulkan / RTX 4070 Laptop
+64,2560,1440,low,True,16,64,Vulkan / RTX 4070 Laptop
+64,2560,1440,high,False,0,64,Vulkan / RTX 4070 Laptop
+64,2560,1440,high,True,15,64,Vulkan / RTX 4070 Laptop
+256,1920,1080,low,False,0,256,Vulkan / RTX 4070 Laptop
+256,1920,1080,low,True,17,256,Vulkan / RTX 4070 Laptop
+256,1920,1080,high,False,0,256,Vulkan / RTX 4070 Laptop
+256,1920,1080,high,True,16,256,Vulkan / RTX 4070 Laptop
+256,2560,1440,low,False,0,256,Vulkan / RTX 4070 Laptop
+256,2560,1440,low,True,15,256,Vulkan / RTX 4070 Laptop
+256,2560,1440,high,False,0,256,Vulkan / RTX 4070 Laptop
+256,2560,1440,high,True,14,256,Vulkan / RTX 4070 Laptop
+512,1920,1080,low,False,0,512,Vulkan / RTX 4070 Laptop
+512,1920,1080,low,True,15,512,Vulkan / RTX 4070 Laptop
+512,1920,1080,high,False,0,512,Vulkan / RTX 4070 Laptop
+512,1920,1080,high,True,14,512,Vulkan / RTX 4070 Laptop
+512,2560,1440,low,False,0,512,Vulkan / RTX 4070 Laptop
+512,2560,1440,low,True,13,512,Vulkan / RTX 4070 Laptop
+512,2560,1440,high,False,0,512,Vulkan / RTX 4070 Laptop
+512,2560,1440,high,True,14,512,Vulkan / RTX 4070 Laptop

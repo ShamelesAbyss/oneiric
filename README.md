@@ -10,12 +10,27 @@ This is a programmed software model, not a theory of biological sleep. “Dreami
 
 [Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md) · [Aetherium GPU observatory](docs/aetherium-observatory.md) · [Paired held-out study](docs/scientific-method.md)
 
-**Latest stable: [v0.5.0 | Ridge Observatory](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.5.0).**
-[Windows x64 EXE](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.5.0/ONEIRIC-v0.5.0-windows-x64.exe) · [Windows x64 portable ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.5.0/ONEIRIC-v0.5.0-windows-x64.zip) · [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.5.0/ONEIRIC-v0.5.0-linux-x64.tar.gz) · [SHA-256 checksums](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.5.0/SHA256SUMS)
+**Latest stable: [v0.6.0 | Living Dreamscape](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.6.0).**
+[Windows x64 EXE](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-windows-x64.exe) · [Windows x64 portable ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-windows-x64.zip) · [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-linux-x64.tar.gz) · [SHA-256 checksums](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/SHA256SUMS)
 
-[Release notes](docs/releases/v0.5.0.md) · [Release manifest](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.5.0/release-manifest.json) · [Native acceptance checklist](docs/releases/native-acceptance.md)
+[Release notes](docs/releases/v0.6.0.md) · [Release manifest](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/release-manifest.json) · [Native acceptance checklist](docs/releases/native-acceptance.md)
 
 **Research tools in Ridge Observatory:** [Evidence Ledger](docs/scientific-method.md) adds `audit-study` for archive validation and optional replay. [Yoked Chorus](docs/yoked-chorus.md) compares shared and partitioned dream habitats with direct memory transfer under matched decision budgets. [Chorus Observatory](docs/yoked-chorus.md#offline-observatory) adds `audit-chorus` and a standalone plot of the paired results. [Ridge Check](docs/research/ridge-confirmation.md) adds a held-out layout test, reproducible SVG and CSV evidence, and a read-only native Evidence Desk. The earlier [v0.4.0 Lucid Ascension](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.4.0) remains available.
+
+## Living Dreamscape observatory
+
+The evolving native observatory adds genome-derived segmented organisms, read-only
+movement interpolation, measured Food/Hazard layers, detailed specimen inspection,
+current genome histograms, eight inspectable telemetry series, pinned memory
+provenance and selectable ancestry. Quality settings reduce body detail while
+keeping the population visible. Starting the simulation remains an explicit action.
+
+The RUN side-panel fix keeps the field-packet row present during texture refreshes
+and gives live instruments fixed-height rows, preventing per-tick layout jumps.
+See the [engineering audit and baseline](docs/living-dreamscape-audit.md) and
+[observation controls and measurement scope](docs/aetherium-observatory.md).
+
+![Living Dreamscape during RUN, with procedural organisms and stable instruments](docs/screenshots/living-dreamscape-run.png)
 
 ## Run the observatory
 
@@ -191,3 +206,13 @@ The initial [v0.1.0 release](https://github.com/ShamelesAbyss/oneiric/releases/t
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### In Loving Memory of Ashlan Haley Rapponotti
+
+*June 21, 2003 – November 13, 2026*
+
+For the beautiful woman who listened to my passions, believed in me, and made my world a happier place simply by being part of it.
+
+Every creation, every discovery, and every milestone reached carries a piece of my heart dedicated to you.
+
+**Forever loved. Forever missed. Forever remembered.** 💜

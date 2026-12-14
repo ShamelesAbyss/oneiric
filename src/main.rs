@@ -20,6 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open a disposable ecosystem with explicit native display and measurement controls.
+    Observe(oneiric::observe_profile::Options),
     /// Run a matched-seed 32-arm treatment experiment without opening a window.
     Run {
         #[arg(long, default_value_t = 44_041)]
@@ -161,6 +163,7 @@ enum Command {
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         None => oneiric::gui::launch(),
+        Some(Command::Observe(options)) => oneiric::gui::observe(options),
         Some(Command::Run {
             seed,
             ticks,

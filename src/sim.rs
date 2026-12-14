@@ -119,11 +119,14 @@ impl Simulation {
             return;
         }
         let now = self.tick;
-        let decisions: Vec<Decision> = self
-            .population
-            .par_iter()
-            .map(|org| decide(org, &self.world, &self.config, self.treatment, now))
-            .collect();
+        let policy = |org: &Organism| decide(org, &self.world, &self.config, self.treatment, now);
+        // Small cohorts do less work than the Rayon dispatch overhead on the measured host.
+        // Both paths preserve indexed order and use exactly the same entity-keyed streams.
+        let decisions: Vec<Decision> = if self.population.len() < 256 {
+            self.population.iter().map(policy).collect()
+        } else {
+            self.population.par_iter().map(policy).collect()
+        };
         for (org, decision) in self.population.iter_mut().zip(decisions) {
             org.x = decision.x;
             org.y = decision.y;
@@ -360,7 +363,7 @@ impl Simulation {
             .collect();
         let mut copies = Vec::new();
         for (receiver_idx, receiver) in self.population.iter().enumerate() {
-            let mut candidates: Vec<(u32, u64, usize)> = donors
+            let candidate = donors
                 .iter()
                 .enumerate()
                 .filter_map(|(idx, d)| {
@@ -378,10 +381,9 @@ impl Simulation {
                     let distance = dx as u32 + dy as u32;
                     (distance <= 6).then_some((distance, d.0, idx))
                 })
-                .collect();
-            candidates.sort_unstable();
-            if let Some((_, _, donor_idx)) = candidates.first()
-                && let Some(memory) = donors[*donor_idx].4.clone()
+                .min();
+            if let Some((_, _, donor_idx)) = candidate
+                && let Some(memory) = donors[donor_idx].4.clone()
             {
                 copies.push((receiver_idx, memory));
             }
@@ -912,7 +914,7 @@ mod tests {
         let cfg = RunConfig {
             seed: 713,
             ticks: 120,
-            population: 32,
+            population: 256,
             ..Default::default()
         };
         let one_worker = rayon::ThreadPoolBuilder::new()

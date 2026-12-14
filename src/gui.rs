@@ -43,9 +43,25 @@ pub fn launch() -> anyhow::Result<()> {
 }
 
 pub fn launch_with_ridge(ridge: Option<std::path::PathBuf>) -> anyhow::Result<()> {
+    launch_observatory(crate::observe_profile::Options::default(), ridge)
+}
+
+pub fn observe(options: crate::observe_profile::Options) -> anyhow::Result<()> {
+    RunConfig {
+        population: options.population,
+        ..Default::default()
+    }
+    .validate()?;
+    launch_observatory(options, None)
+}
+
+fn launch_observatory(
+    observe: crate::observe_profile::Options,
+    ridge: Option<std::path::PathBuf>,
+) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1600.0, 1020.0])
+            .with_inner_size([observe.width as f32, observe.height as f32])
             .with_min_inner_size([1120.0, 760.0]),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
@@ -54,7 +70,7 @@ pub fn launch_with_ridge(ridge: Option<std::path::PathBuf>) -> anyhow::Result<()
         "ONEIRIC · Artificial Dream Architecture",
         options,
         Box::new(move |cc| {
-            let mut app = OneiricApp::new(cc)?;
+            let mut app = OneiricApp::new(cc, &observe)?;
             if let Some(path) = ridge {
                 app.ridge_path = path.to_string_lossy().into_owned();
                 app.ridge_open = true;
@@ -87,8 +103,13 @@ struct OneiricApp {
     aetherium_quality: Quality,
     field: Option<Arc<Field>>,
     field_revision: u64,
+    field_packet_bytes: usize,
     motion: bool,
     clock: Instant,
+    organism_motion: crate::creature::Motion,
+    telemetry_metric: usize,
+    habitat_layer: u8,
+    memory_focus: Option<(u64, u64, u64)>,
     collective_cursor: usize,
     layer_cursor: usize,
     render_ms: f32,
@@ -111,30 +132,60 @@ struct OneiricApp {
     path: String,
     notice: String,
     wgpu_active: bool,
+    profile: Option<crate::observe_profile::Profile>,
 }
 
 impl OneiricApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> std::io::Result<Self> {
-        cc.egui_ctx.set_pixels_per_point(1.0);
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        observe: &crate::observe_profile::Options,
+    ) -> std::io::Result<Self> {
         if let Some(state) = cc.wgpu_render_state.as_ref() {
             aetherium::install(state);
         }
-        let config = RunConfig::default();
+        let config = RunConfig {
+            population: observe.population,
+            ..Default::default()
+        };
         let sim = Simulation::new(config, FACTORIAL_ARMS[7])
             .expect("default simulation configuration is valid");
         let (worker, sim) = Worker::spawn(sim)?;
-        Ok(Self {
+        let wgpu_active = cc.wgpu_render_state.is_some();
+        let profile = crate::observe_profile::Profile::new(
+            observe.clone(),
+            cc.wgpu_render_state.as_ref().map_or_else(
+                || "unavailable".into(),
+                |state| format!("{:?}", state.adapter.get_info()),
+            ),
+        );
+        Ok(Self::from_worker(
+            observe,
+            worker,
+            sim,
+            wgpu_active,
+            profile,
+        ))
+    }
+
+    fn from_worker(
+        observe: &crate::observe_profile::Options,
+        worker: Worker,
+        sim: Snapshot,
+        wgpu_active: bool,
+        profile: Option<crate::observe_profile::Profile>,
+    ) -> Self {
+        Self {
             next_seed: sim.config.seed,
             sim,
             worker,
             worker_available: true,
             view: View::Waking,
-            dimension: if cc.wgpu_render_state.is_some() {
+            dimension: if wgpu_active {
                 Dimension::Aetherium
             } else {
                 Dimension::TwoD
             },
-            running: false,
+            running: observe.active,
             speed: 8.0,
             accumulator: 0.0,
             selected_id: None,
@@ -144,11 +195,20 @@ impl OneiricApp {
             zoom: 1.0,
             instance_budget: 8192,
             aetherium_camera: Camera::default(),
-            aetherium_quality: Quality::Balanced,
+            aetherium_quality: match observe.quality.as_str() {
+                "low" => Quality::Low,
+                "high" => Quality::High,
+                _ => Quality::Balanced,
+            },
             field: None,
             field_revision: 0,
-            motion: true,
+            field_packet_bytes: 0,
+            motion: !observe.no_motion,
             clock: Instant::now(),
+            organism_motion: Default::default(),
+            telemetry_metric: 0,
+            habitat_layer: 0,
+            memory_focus: None,
             collective_cursor: counterfactual::HORIZON,
             layer_cursor: 0,
             render_ms: 0.0,
@@ -170,8 +230,9 @@ impl OneiricApp {
             ridge_status: "Choose a local Ridge Check archive.".into(),
             path: "oneiric_checkpoint.json".to_owned(),
             notice: "Ready · deterministic seed 44041".to_owned(),
-            wgpu_active: cc.wgpu_render_state.is_some(),
-        })
+            wgpu_active,
+            profile,
+        }
     }
 
     fn submit(&mut self, command: WorldCommand) -> bool {
@@ -208,6 +269,18 @@ impl OneiricApp {
         match self.worker.try_reply() {
             Ok(Some(reply)) => {
                 let same_world = self.sim.tick == reply.snapshot.tick && !reply.replaced_world;
+                if !same_world {
+                    let ticks = reply.snapshot.tick.saturating_sub(self.sim.tick).max(1);
+                    self.organism_motion.sync(
+                        &reply.snapshot.population,
+                        Vec2::new(
+                            f32::from(reply.snapshot.world.width),
+                            f32::from(reply.snapshot.world.height),
+                        ),
+                        ticks as f32 / self.speed.max(0.25),
+                        reply.replaced_world,
+                    );
+                }
                 self.sim = reply.snapshot;
                 if !same_world {
                     self.field = None;
@@ -291,13 +364,14 @@ impl OneiricApp {
 
     fn left_controls(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("oneiric_control_rail").resizable(false).exact_width(305.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().id_salt("control_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(9.0);
             ui.label(egui::RichText::new("OBSERVATORY CONTROLS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let ready = self.worker_available && !self.worker.busy();
                 let can_advance = self.sim.tick < crate::model::MAX_TICKS;
-                if ui.add_enabled(self.worker_available && can_advance, egui::Button::new(if self.running { "Ⅱ  PAUSE" } else { "▶  RUN" })).clicked() {
+                if ui.add_enabled(self.worker_available && can_advance, egui::Button::new(if self.running { "Ⅱ  PAUSE" } else { "▶  RUN" }).min_size(Vec2::new(85.0, 24.0))).clicked() {
                     self.running = !self.running;
                     self.accumulator = 0.0;
                 }
@@ -305,10 +379,12 @@ impl OneiricApp {
                 if ui.add_enabled(ready, egui::Button::new("RESET")).clicked() { self.restart(self.sim.treatment, self.sim.config.dream_mode, self.sim.config.shared_mode, self.sim.config.nest_mode); }
             });
             ui.add_space(6.0);
-            ui.label(format!("tick {:>7}   ·   seed {}", self.sim.tick, self.sim.config.seed));
+            instrument_row(ui, "Simulation tick", &format!("{:07}", self.sim.tick));
+            instrument_row(ui, "Run seed", &self.sim.config.seed.to_string());
             ui.add(egui::Slider::new(&mut self.speed, 0.25..=60.0).logarithmic(true).text("ticks / s"));
             ui.add_space(10.0);
             ui.separator();
+            ui.collapsing("Research conditions and experiments", |ui| {
             ui.label(egui::RichText::new("FACTORIAL CONDITIONS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             let mut arm_idx = FACTORIAL_ARMS.iter().position(|a| a.code() == self.sim.treatment.code()).unwrap_or(7);
             ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
@@ -402,6 +478,7 @@ impl OneiricApp {
             }
             ui.add_space(7.0);
             ui.separator();
+            });
             ui.label(egui::RichText::new("PERSISTENCE · GPU BUDGET").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.horizontal(|ui| { ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(195.0));
                 let ready = self.worker_available && !self.worker.busy();
@@ -417,7 +494,7 @@ impl OneiricApp {
             if self.dimension == Dimension::Aetherium {
                 let mut quality = self.aetherium_quality;
                 ui.horizontal(|ui| {
-                    ui.label("Field detail");
+                    ui.label("Body / field detail");
                     egui::ComboBox::from_id_salt("aetherium_quality").selected_text(format!("{quality:?}"))
                         .show_ui(ui, |ui| {
                             for q in [Quality::Low, Quality::Balanced, Quality::High] {
@@ -426,6 +503,13 @@ impl OneiricApp {
                         });
                     if ui.button("Recenter").clicked() { self.aetherium_camera = Camera::default(); }
                 });
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.habitat_layer, 0, "Habitat");
+                    ui.selectable_value(&mut self.habitat_layer, 1, "Food");
+                    ui.selectable_value(&mut self.habitat_layer, 2, "Hazard");
+                });
+                ui.small(match self.habitat_layer { 1 => "Teal: measured food 0–1 per cell",
+                    2 => "Magenta: measured hazard 0–0.2 per cell", _ => "Contours: food · magenta: hazard · shimmer: effect" });
                 if quality != self.aetherium_quality {
                     self.aetherium_quality = quality;
                     self.field = None;
@@ -434,13 +518,44 @@ impl OneiricApp {
                     ui.checkbox(&mut self.motion, "Ambient motion");
                     if ui.button("Observe · F9").clicked() { self.cinema = !self.cinema; }
                 });
-                if let Some(field) = &self.field { ui.label(format!("Field packet: {:.1} KiB", field.upload_bytes() as f32 / 1024.0)); }
+                // A tick invalidates the upload cache before this rail is painted. Keep this row
+                // present while draw_aetherium rebuilds it later in the same update.
+                instrument_row(ui, "Field packet", &format!("{:.1} KiB",self.field_packet_bytes as f32 / 1024.0));
             }
             if let Some(id) = self.selected_id {
                 ui.add_space(4.0);
                 ui.label(format!("SPECIMEN {id}"));
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 320.0),
+                    egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 if let Some(org) = self.selected() {
-                    ui.label(format!("Energy {:.2}  ·  age {}  ·  {} traces", org.energy, org.age, org.memories.len()));
+                    instrument_row(ui, "Energy", &format!("{:.3}",org.energy));
+                    instrument_row(ui, "Age / ticks", &org.age.to_string());
+                    instrument_row(ui, "Memory traces", &org.memories.len().to_string());
+                    instrument_row(ui, "Position", &format!("({}, {})",org.x,org.y));
+                    instrument_row(ui, "Parent", &org.parent_id.map_or_else(|| "founder".into(), |id| id.to_string()));
+                    instrument_row(ui, "Food collected", &org.food_collected.to_string());
+                    instrument_row(ui, "Threat encounters", &org.threats_encountered.to_string());
+                    instrument_row(ui,"Last action",["stay", "north", "east", "south", "west"][usize::from(org.last_action.min(4))]);
+                    for (label, value) in [("Exploration / sensors", org.genome.exploration),
+                        ("Risk sensitivity / armor", org.genome.risk_sensitivity),
+                        ("Sociality / signaling", org.genome.sociality),
+                        ("Learning rate / core", org.genome.learning_rate)] {
+                        ui.add(egui::ProgressBar::new(value).text(format!("{label}  {value:.3}")));
+                    }
+                    ui.small("Morphology is an artistic encoding of these traits.");
+                } else {
+                    ui.label("This specimen is no longer living.");
+                    ui.small("Its recorded parentage remains available in Lineage.");
+                }
+                });
+                if let Some(record) = self.sim.genealogy.iter().find(|r| r.id == id) {
+                    instrument_row(ui,"Birth tick",&record.birth_tick.to_string());
+                    instrument_row(ui,"Death tick",&record.death_tick.map_or_else(|| "not recorded".into(),|t|t.to_string()));
+                    let parent = record.parent_id;
+                    if let Some(parent) = parent && ui.button(format!("Follow parent {parent}")).clicked() {
+                        self.selected_id = Some(parent);
+                        self.view = View::Genealogy;
+                    }
                 }
                 ui.horizontal_wrapped(|ui| {
                     for (view, label) in [(View::Dreams, "Enter dream"), (View::SharedDreams, "Group"),
@@ -455,24 +570,49 @@ impl OneiricApp {
             ui.add_space(8.0);
             ui.separator();
             ui.label(egui::RichText::new("LIVE INSTRUMENTATION").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
-            ui.label(format!("organisms    {:>6}", self.sim.population.len()));
-            ui.label(format!("memory traces {:>6}", self.sim.memory_count));
-            ui.label(format!("dream nodes  {:>6}", self.sim.stats.dream_nodes));
-            ui.label(format!("recursive    {:>6}", self.sim.stats.recursive_nodes));
-            ui.label(format!("dream scenes {:>6}", self.sim.stats.executable_scenes));
-            ui.label(format!("exchanges    {:>6}", self.sim.stats.exchange_copies));
-            ui.label(format!("shared scenes {:>5}", self.sim.stats.shared_dream_sessions));
-            ui.label(format!("shared agents {:>5}", self.sim.stats.shared_dream_participants));
-            ui.label(format!("group habitats {:>4}", self.sim.stats.collective_scenes));
-            ui.label(format!("nested trials {:>5}", self.sim.stats.nested_trials));
-            ui.label(format!("UI build {:.1} ms · p95 {:.1} ms · {:.0} Hz", self.render_ms, self.update_p95_ms, self.fps));
-            ui.label(format!("WGPU renderer {}", if self.wgpu_active { "active" } else { "unavailable" }));
+            for (name, value) in [
+                ("Organisms", self.sim.population.len() as u64),
+                ("Memory traces", self.sim.memory_count as u64),
+                ("Replay nodes", self.sim.stats.dream_nodes),
+                ("Recursive nodes", self.sim.stats.recursive_nodes),
+                ("Dream scenes", self.sim.stats.executable_scenes),
+                ("Memory exchanges", self.sim.stats.exchange_copies),
+                ("Shared scenes", self.sim.stats.shared_dream_sessions),
+                ("Participant appearances", self.sim.stats.shared_dream_participants),
+                ("Group habitats", self.sim.stats.collective_scenes),
+                ("Nested trials", self.sim.stats.nested_trials),
+            ] { instrument_row(ui, name, &value.to_string()); }
+            instrument_row(ui, "UI preparation", &format!("{:7.2} ms", self.render_ms));
+            instrument_row(ui, "UI p95 / 120 updates", &format!("{:7.2} ms", self.update_p95_ms));
+            instrument_row(ui, "UI update frequency", &format!("{:6.1} /s", self.fps));
+            ui.small("UI timing excludes GPU and presentation.");
+            instrument_row(ui, "WGPU renderer", if self.wgpu_active { "active" } else { "unavailable" });
+            ui.collapsing("Current genome distributions", |ui| {
+                for (name, index) in [("Exploration",0),("Risk sensitivity",1),("Sociality",2),("Learning rate",3)] {
+                    let mut bins = [0_usize;10];
+                    for o in &self.sim.population {
+                        let value = [o.genome.exploration,o.genome.risk_sensitivity,o.genome.sociality,o.genome.learning_rate][index];
+                        bins[((value.clamp(0.0,1.0)*10.0) as usize).min(9)] += 1;
+                    }
+                    ui.small(name);
+                    let (rect, response) = ui.allocate_exact_size(Vec2::new(270.0,40.0),Sense::hover());
+                    let max = *bins.iter().max().unwrap_or(&1).max(&1) as f32;
+                    for (i, count) in bins.iter().enumerate() {
+                        let w = rect.width()/10.0;
+                        let r = Rect::from_min_max(Pos2::new(rect.left()+i as f32*w,rect.bottom()-rect.height()* *count as f32/max),
+                            Pos2::new(rect.left()+(i+1) as f32*w-2.0,rect.bottom()));
+                        ui.painter().rect_filled(r,2.0,Color32::from_rgb(122,83,192));
+                    }
+                    response.on_hover_text(format!("10 equal bins across 0–1; current living organisms only. Counts: {bins:?}"));
+                }
+            });
             ui.add_space(8.0);
             ui.separator();
             ui.label(egui::RichText::new(&self.notice).size(10.5).color(Color32::from_rgb(145, 143, 166)));
             ui.add_space(4.0);
             ui.label(egui::RichText::new("MODEL NOTE").size(10.0).strong().color(Color32::from_rgb(255, 184, 92)));
             ui.label(egui::RichText::new("“Dream” denotes programmed offline replay or synthetic simulation. Emotional values are numeric proxies; no subjective experience is measured or claimed.").size(10.5).color(Color32::from_rgb(173, 166, 182)));
+            });
         });
     }
 
@@ -750,6 +890,7 @@ impl OneiricApp {
                 self.aetherium_quality,
             ))
         });
+        self.field_packet_bytes = field.upload_bytes();
         let time = if self.motion {
             self.clock.elapsed().as_secs_f32() % 3_600.0
         } else {
@@ -761,11 +902,13 @@ impl OneiricApp {
             time,
             quality: self.aetherium_quality,
             aspect: rect.width() / rect.height().max(1.0),
+            layer: self.habitat_layer,
         };
         let mapping = frame.mapping;
         let quality = frame.quality;
         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, frame));
         let marks = aetherium::Marks {
+            motion: &self.organism_motion,
             mapping,
             time,
             quality,
@@ -877,6 +1020,7 @@ impl OneiricApp {
         let organism_budget = max.saturating_sub(tile_count + particle_count);
         let points = projected_positions(
             &self.sim,
+            &self.organism_motion,
             rect,
             self.dimension,
             self.yaw,
@@ -884,6 +1028,7 @@ impl OneiricApp {
             self.zoom,
         );
         let mut organism_count = 0usize;
+        let mut bodies = egui::epaint::Mesh::default();
         for &(idx, pos, depth) in points.iter().take(organism_budget) {
             if organism_count >= organism_budget {
                 break;
@@ -893,18 +1038,40 @@ impl OneiricApp {
             let color =
                 Color32::from_rgb((118.0 + 103.0 * hue) as u8, (80.0 + 116.0 * hue) as u8, 255);
             let size = (2.3 + org.energy.clamp(0.0, 9.0) * 0.32) * self.zoom;
-            painter.circle_filled(
-                pos,
-                size * 2.0,
-                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28),
+            let mut pose = self.organism_motion.pose(
+                org,
+                Vec2::new(f32::from(world.width), f32::from(world.height)),
             );
-            painter.circle_filled(pos, size, color);
+            if self.dimension == Dimension::ThreeD {
+                pose.heading += self.yaw;
+            }
+            crate::creature::append(
+                &mut bodies,
+                org,
+                pos,
+                pose,
+                crate::creature::Style {
+                    size,
+                    detail: if self.selected_id == Some(org.id) {
+                        9
+                    } else {
+                        5
+                    },
+                    color,
+                    ambient: if self.motion {
+                        self.clock.elapsed().as_secs_f32()
+                    } else {
+                        0.0
+                    },
+                },
+            );
             if self.selected_id == Some(org.id) {
                 painter.circle_stroke(pos, size + 4.0, Stroke::new(1.5_f32, Color32::WHITE));
             }
             let _ = depth;
             organism_count += 1;
         }
+        painter.add(egui::Shape::mesh(bodies));
         let (_, total) = observatory::render_counts(
             &self.sim.world,
             self.sim.population.len(),
@@ -1504,7 +1671,7 @@ impl OneiricApp {
         );
     }
 
-    fn draw_memory(&self, painter: &egui::Painter, rect: Rect) {
+    fn draw_memory(&mut self, painter: &egui::Painter, rect: Rect) {
         let Some(org) = self.selected() else {
             painter.text(
                 rect.center(),
@@ -1588,6 +1755,23 @@ impl OneiricApp {
                 }
             }
         }
+        let hovered = painter.ctx().pointer_hover_pos().and_then(|cursor| {
+            positions
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| {
+                    let distance = cursor.distance(*p);
+                    (distance < 16.0).then_some((i, distance))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i)
+        });
+        let pinned = self.memory_focus.and_then(|(owner, id, source)| {
+            memories
+                .iter()
+                .position(|m| owner == org.id && id == m.id && source == m.source_id)
+        });
+        let inspected = hovered.or(pinned);
         for (i, m) in memories.iter().enumerate() {
             let p = positions[i];
             let color = cue_color(m.cue);
@@ -1598,6 +1782,16 @@ impl OneiricApp {
                 Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 22),
             );
             painter.circle_filled(p, r, color);
+            if m.source_id != org.id {
+                painter.circle_stroke(
+                    p,
+                    r + 3.0,
+                    Stroke::new(0.8_f32, Color32::from_rgb(194, 153, 246)),
+                );
+            }
+            if inspected == Some(i) {
+                painter.circle_stroke(p, r + 5.0, Stroke::new(1.2_f32, Color32::WHITE));
+            }
             if memories.len() <= 24
                 || painter
                     .ctx()
@@ -1623,9 +1817,28 @@ impl OneiricApp {
             FontId::monospace(10.5),
             Color32::from_rgb(192, 181, 216),
         );
+        if let Some(i) = inspected {
+            let m = memories[i];
+            let panel = Rect::from_min_size(
+                rect.right_bottom() - Vec2::new(310.0, 194.0),
+                Vec2::new(294.0, 150.0),
+            );
+            painter.rect_filled(panel, 6.0, Color32::from_rgb(18, 16, 31));
+            painter.text(panel.left_top()+Vec2::splat(12.0), egui::Align2::LEFT_TOP,
+                format!("MEMORY READOUT · {}\n\nID {:016x}\nSource {} · {}\nCreated {} · age {} ticks\nSalience {:.4} · reward proxy {:.3}\nAction {} · symbol {}\nHover to inspect · click to pin",
+                    cue_name(m.cue),m.id,m.source_id,if m.source_id == org.id {"own observation"} else {"transferred trace"},
+                    m.created_tick,self.sim.tick.saturating_sub(m.created_tick),m.salience,m.valence,m.action,m.symbol),
+                FontId::monospace(10.5),Color32::from_rgb(218,206,243));
+        }
+        let chosen = hovered
+            .filter(|_| painter.ctx().input(|i| i.pointer.primary_clicked()))
+            .map(|i| (org.id, memories[i].id, memories[i].source_id));
+        if let Some(chosen) = chosen {
+            self.memory_focus = Some(chosen);
+        }
     }
 
-    fn draw_genealogy(&self, painter: &egui::Painter, rect: Rect) {
+    fn draw_genealogy(&mut self, painter: &egui::Painter, rect: Rect) {
         painter.text(
             rect.left_top() + Vec2::new(18.0, 18.0),
             egui::Align2::LEFT_TOP,
@@ -1641,9 +1854,29 @@ impl OneiricApp {
         if self.sim.genealogy.is_empty() {
             return;
         }
+        let mut ancestry = std::collections::BTreeSet::new();
+        let mut ancestor = self.selected_id;
+        while let Some(id) = ancestor {
+            if !ancestry.insert(id) {
+                break;
+            }
+            ancestor = self
+                .sim
+                .genealogy
+                .iter()
+                .find(|r| r.id == id)
+                .and_then(|r| r.parent_id);
+        }
         let budget = self.instance_budget.clamp(32, 4_000);
         let stride = self.sim.genealogy.len().div_ceil(budget);
-        let records: Vec<_> = self.sim.genealogy.iter().step_by(stride.max(1)).collect();
+        let records: Vec<_> = self
+            .sim
+            .genealogy
+            .iter()
+            .enumerate()
+            .filter(|(i, r)| i % stride.max(1) == 0 || ancestry.contains(&r.id))
+            .map(|(_, r)| r)
+            .collect();
         let max_tick = self.sim.tick.max(1) as f32;
         let left = rect.left() + 55.0;
         let right = rect.right() - 28.0;
@@ -1665,7 +1898,18 @@ impl OneiricApp {
             {
                 painter.line_segment(
                     [parent_pos, child_pos],
-                    Stroke::new(0.7_f32, Color32::from_rgba_unmultiplied(118, 90, 170, 78)),
+                    Stroke::new(
+                        if ancestry.contains(&r.id) {
+                            1.8_f32
+                        } else {
+                            0.7_f32
+                        },
+                        if ancestry.contains(&r.id) {
+                            Color32::from_rgb(199, 151, 255)
+                        } else {
+                            Color32::from_rgba_unmultiplied(118, 90, 170, 78)
+                        },
+                    ),
                 );
             }
         }
@@ -1675,6 +1919,8 @@ impl OneiricApp {
             };
             let c = if self.selected_id == Some(r.id) {
                 Color32::WHITE
+            } else if ancestry.contains(&r.id) {
+                Color32::from_rgb(201, 160, 255)
             } else if r.death_tick.is_none() {
                 Color32::from_rgb(95, 226, 188)
             } else if r.parent_id.is_none() {
@@ -1715,107 +1961,170 @@ impl OneiricApp {
             FontId::monospace(9.5),
             Color32::from_rgb(150, 141, 168),
         );
+        if let Some(cursor) = painter.ctx().pointer_hover_pos()
+            && let Some((id, at)) = pos
+                .iter()
+                .filter(|(_, p)| p.distance(cursor) < 12.0)
+                .min_by(|(_, a), (_, b)| a.distance(cursor).total_cmp(&b.distance(cursor)))
+            && let Some(record) = self.sim.genealogy.iter().find(|r| r.id == *id)
+        {
+            painter.text(
+                *at + Vec2::new(12.0, -12.0),
+                egui::Align2::LEFT_BOTTOM,
+                format!(
+                    "ID {} · parent {:?} · born {} · death {:?}",
+                    record.id, record.parent_id, record.birth_tick, record.death_tick
+                ),
+                FontId::monospace(11.0),
+                Color32::WHITE,
+            );
+            if painter.ctx().input(|i| i.pointer.primary_clicked()) {
+                self.selected_id = Some(*id);
+            }
+        }
     }
 
-    fn draw_chart(&self, ui: &mut egui::Ui) {
-        ui.add_space(9.0);
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), Sense::hover());
+    fn draw_chart(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        let labels = [
+            "Population",
+            "Mean energy",
+            "Food collected",
+            "Threat encounters",
+            "Replay nodes",
+            "Memory exchanges",
+            "Shared sessions",
+            "Shared participants",
+        ];
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new("LIVE TELEMETRY").color(Color32::from_rgb(184, 153, 235)));
+            egui::ComboBox::from_id_salt("telemetry_metric")
+                .selected_text(labels[self.telemetry_metric])
+                .show_ui(ui, |ui| {
+                    for (i, label) in labels.iter().enumerate() {
+                        ui.selectable_value(&mut self.telemetry_metric, i, *label);
+                    }
+                });
+            ui.small(format!(
+                "Births {} · deaths {} · memories now {}",
+                self.sim.stats.births, self.sim.stats.deaths, self.sim.memory_count
+            ));
+        });
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 163.0), Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 6.0, Color32::from_rgb(9, 10, 17));
-        p.rect_stroke(
-            rect,
-            6.0,
-            Stroke::new(1.0_f32, Color32::from_rgb(34, 32, 50)),
-            egui::StrokeKind::Inside,
-        );
-        p.text(
-            rect.left_top() + Vec2::new(13.0, 10.0),
-            egui::Align2::LEFT_TOP,
-            "LIVE TELEMETRY · population and mean energy",
-            FontId::monospace(11.0),
-            Color32::from_rgb(174, 158, 213),
-        );
         let points = &self.sim.telemetry;
         if points.len() < 2 {
+            p.text(
+                rect.center() - Vec2::new(0.0, 12.0),
+                egui::Align2::CENTER_CENTER,
+                "Your ecosystem is ready. Press RUN or STEP to begin observation.",
+                FontId::proportional(15.0),
+                Color32::from_rgb(222, 214, 244),
+            );
+            p.text(rect.center() + Vec2::new(0.0, 15.0), egui::Align2::CENTER_CENTER,
+                "Tick zero has no accumulated experiences or dreams. Starting is always your choice.",
+                FontId::proportional(12.0), Color32::from_rgb(151, 143, 174));
             return;
         }
-        let visible = points.len().min(240);
-        let start = points.len() - visible;
-        let data = &points[start..];
-        let top = rect.top() + 31.0;
-        let bottom = rect.bottom() - 22.0;
-        let left = rect.left() + 42.0;
-        let right = rect.right() - 16.0;
-        let tick_start = data[0].tick;
-        let tick_span = (data[data.len() - 1].tick - tick_start).max(1) as f32;
-        let maxp = data.iter().map(|x| x.population).max().unwrap_or(1).max(1) as f32;
-        let pop: Vec<Pos2> = data
-            .iter()
-            .map(|v| {
-                Pos2::new(
-                    left + (right - left) * (v.tick - tick_start) as f32 / tick_span,
-                    bottom - (bottom - top) * v.population as f32 / maxp,
-                )
-            })
-            .collect();
-        p.add(egui::Shape::line(
-            pop,
-            Stroke::new(1.8_f32, Color32::from_rgb(186, 112, 255)),
-        ));
-        let maxe = data
-            .iter()
-            .map(|x| x.mean_energy)
-            .fold(0.0f32, f32::max)
-            .max(1.0);
-        let energy: Vec<Pos2> = data
-            .iter()
-            .map(|v| {
-                Pos2::new(
-                    left + (right - left) * (v.tick - tick_start) as f32 / tick_span,
-                    bottom - (bottom - top) * v.mean_energy / maxe,
-                )
-            })
-            .collect();
-        p.add(egui::Shape::line(
-            energy,
-            Stroke::new(1.5_f32, Color32::from_rgb(72, 207, 223)),
-        ));
-        for y in 0..=2 {
-            let yy = top + (bottom - top) * y as f32 / 2.0;
+        let metric = self.telemetry_metric;
+        let value = |v: &crate::model::TelemetryPoint| -> f64 {
+            match metric {
+                0 => f64::from(v.population),
+                1 => f64::from(v.mean_energy),
+                2 => v.food_units as f64,
+                3 => v.threat_events as f64,
+                4 => v.dream_nodes as f64,
+                5 => v.exchange_copies as f64,
+                6 => v.shared_dream_sessions as f64,
+                _ => v.shared_dream_participants as f64,
+            }
+        };
+        // Display retained historical samples across the entire run, including tick zero.
+        let plot = rect.shrink2(Vec2::new(48.0, 24.0));
+        let max = points.iter().map(&value).fold(0.0_f64, f64::max).max(1.0);
+        let last_tick = points.last().map_or(1, |v| v.tick).max(1);
+        let point = |v: &crate::model::TelemetryPoint| {
+            Pos2::new(
+                plot.left() + plot.width() * (v.tick as f64 / last_tick as f64) as f32,
+                plot.bottom() - plot.height() * (value(v) / max) as f32,
+            )
+        };
+        for i in 0..=2 {
+            let y = plot.top() + plot.height() * i as f32 / 2.0;
             p.line_segment(
-                [Pos2::new(left, yy), Pos2::new(right, yy)],
-                Stroke::new(0.5_f32, Color32::from_rgb(31, 31, 45)),
+                [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+                Stroke::new(0.5_f32, Color32::from_rgb(36, 32, 51)),
+            );
+            p.text(
+                Pos2::new(plot.left() - 8.0, y),
+                egui::Align2::RIGHT_CENTER,
+                format!("{:.1}", max * (1.0 - i as f64 / 2.0)),
+                FontId::monospace(10.0),
+                Color32::from_rgb(154, 146, 175),
             );
         }
+        p.add(egui::Shape::line(
+            points.iter().map(&point).collect(),
+            Stroke::new(1.8_f32, Color32::from_rgb(111, 226, 212)),
+        ));
         p.text(
-            Pos2::new(rect.left() + 8.0, top),
-            egui::Align2::LEFT_TOP,
-            format!("{}", maxp as u32),
-            FontId::monospace(9.0),
-            Color32::from_rgb(145, 141, 165),
-        );
-        p.text(
-            Pos2::new(rect.left() + 8.0, bottom),
+            Pos2::new(plot.left(), rect.bottom() - 5.0),
             egui::Align2::LEFT_BOTTOM,
-            "0",
-            FontId::monospace(9.0),
-            Color32::from_rgb(145, 141, 165),
+            "tick 0",
+            FontId::monospace(10.0),
+            Color32::GRAY,
         );
         p.text(
-            Pos2::new(right - 5.0, top + 3.0),
-            egui::Align2::RIGHT_TOP,
-            "— population    — mean energy (scaled)",
-            FontId::monospace(9.0),
-            Color32::from_rgb(183, 176, 201),
-        );
-        p.text(
-            Pos2::new(right, bottom + 11.0),
+            Pos2::new(plot.right(), rect.bottom() - 5.0),
             egui::Align2::RIGHT_BOTTOM,
-            format!("tick {}", self.sim.tick),
-            FontId::monospace(9.0),
-            Color32::from_rgb(145, 141, 165),
+            format!(
+                "tick {last_tick} · {} retained samples{}",
+                points.len(),
+                if metric >= 2 {
+                    " · cumulative counts"
+                } else {
+                    ""
+                }
+            ),
+            FontId::monospace(10.0),
+            Color32::from_rgb(164, 153, 184),
         );
+        if let Some(cursor) = response.hover_pos() {
+            let tick = ((cursor.x - plot.left()) / plot.width()).clamp(0.0, 1.0) * last_tick as f32;
+            if let Some(v) = points.iter().min_by(|a, b| {
+                ((a.tick as f32 - tick).abs()).total_cmp(&(b.tick as f32 - tick).abs())
+            }) {
+                let at = point(v);
+                p.line_segment(
+                    [Pos2::new(at.x, plot.top()), Pos2::new(at.x, plot.bottom())],
+                    Stroke::new(0.8_f32, Color32::from_rgb(156, 113, 222)),
+                );
+                p.circle_filled(at, 3.5, Color32::WHITE);
+                response.on_hover_ui_at_pointer(|ui| {
+                    ui.strong(format!(
+                        "Tick {} · {} = {:.3}",
+                        v.tick,
+                        labels[metric],
+                        value(v)
+                    ));
+                    ui.label(format!(
+                        "Population {} · mean energy {:.3}",
+                        v.population, v.mean_energy
+                    ));
+                    ui.label(format!(
+                        "Food {} · threats {} · replay nodes {}",
+                        v.food_units, v.threat_events, v.dream_nodes
+                    ));
+                    ui.label(format!(
+                        "Shared sessions {} · participant appearances {}",
+                        v.shared_dream_sessions, v.shared_dream_participants
+                    ));
+                    ui.small("Measured retained sample; no values interpolated between samples.");
+                });
+            }
+        }
     }
 
     fn selected(&self) -> Option<&crate::model::Organism> {
@@ -1826,6 +2135,7 @@ impl OneiricApp {
     fn select_nearest(&mut self, rect: Rect, pointer: Pos2) {
         let points = projected_positions(
             &self.sim,
+            &self.organism_motion,
             rect,
             self.dimension,
             self.yaw,
@@ -1863,6 +2173,7 @@ impl eframe::App for OneiricApp {
         }
         self.poll_worker();
         self.poll_experiment();
+        self.organism_motion.advance(dt, self.running);
         if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
             self.cinema = !self.cinema;
         }
@@ -1893,6 +2204,24 @@ impl eframe::App for OneiricApp {
             self.submit(WorldCommand::Inspect);
         }
         self.render_ms = started.elapsed().as_secs_f32() * 1000.0;
+        if let Some(mut profile) = self.profile.take() {
+            match profile.sample(
+                self.render_ms,
+                ctx,
+                self.sim.tick,
+                self.sim.population.len(),
+            ) {
+                Ok(false) => {
+                    self.profile = Some(profile);
+                    ctx.request_repaint_after(Duration::from_secs(1));
+                }
+                Ok(true) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(error) => {
+                    eprintln!("Native measurement failed: {error:#}");
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
         self.recent_update_ms.push_back(self.render_ms);
         if self.recent_update_ms.len() > 120 {
             self.recent_update_ms.pop_front();
@@ -1913,9 +2242,38 @@ impl eframe::App for OneiricApp {
                 && (self.dimension == Dimension::Aetherium && self.view == View::Waking
                     || self.view == View::Memory))
         {
-            ctx.request_repaint_after(Duration::from_millis(16));
+            ctx.request_repaint_after(Duration::from_millis(7));
         }
     }
+}
+
+/// A stable single-line instrument: values cannot change layout height or column widths.
+fn instrument_row(ui: &mut egui::Ui, name: &str, value: &str) {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 18.0), Sense::hover());
+    let split = rect.left() + width * 0.58;
+    ui.painter()
+        .with_clip_rect(Rect::from_min_max(
+            rect.min,
+            Pos2::new(split - 4.0, rect.bottom()),
+        ))
+        .text(
+            rect.left_center(),
+            egui::Align2::LEFT_CENTER,
+            name,
+            FontId::proportional(11.0),
+            Color32::from_rgb(169, 159, 192),
+        );
+    ui.painter()
+        .with_clip_rect(Rect::from_min_max(Pos2::new(split, rect.top()), rect.max))
+        .text(
+            rect.right_center(),
+            egui::Align2::RIGHT_CENTER,
+            value,
+            FontId::monospace(11.0),
+            Color32::from_rgb(226, 219, 242),
+        );
+    response.on_hover_text(format!("{name}: {value}"));
 }
 
 fn shared_mode_name(mode: SharedMode) -> &'static str {
@@ -1970,6 +2328,7 @@ fn cue_name(c: crate::model::Cue) -> &'static str {
 
 fn projected_positions(
     sim: &Snapshot,
+    motion: &crate::creature::Motion,
     rect: Rect,
     dimension: Dimension,
     yaw: f32,
@@ -1986,8 +2345,12 @@ fn projected_positions(
         .iter()
         .enumerate()
         .map(|(i, o)| {
-            let x = o.x as f32 - w * 0.5;
-            let y = o.y as f32 - h * 0.5;
+            let position = motion.pose(o, Vec2::new(w, h)).position;
+            if dimension == Dimension::TwoD {
+                return (i, rect.min + position / Vec2::new(w, h) * rect.size(), 0.0);
+            }
+            let x = position.x - w * 0.5;
+            let y = position.y - h * 0.5;
             let (sx, sy, depth) = match dimension {
                 Dimension::TwoD | Dimension::Aetherium => (x, y, 0.0),
                 Dimension::ThreeD => {
@@ -2005,4 +2368,67 @@ fn projected_positions(
         .collect();
     points.sort_by(|a, b| a.2.total_cmp(&b.2));
     points
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    fn anchors(app: &mut OneiricApp, ctx: &egui::Context) -> Vec<(String, f32)> {
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1020.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                OneiricApp::theme(ctx);
+                app.left_controls(ctx);
+            },
+        );
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t)
+                    if [
+                        "Field packet",
+                        "Organisms",
+                        "Memory traces",
+                        "UI preparation",
+                    ]
+                    .contains(&t.galley.text()) =>
+                {
+                    Some((t.galley.text().to_owned(), t.pos.y))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn run_cache_invalidation_and_growing_counters_do_not_move_side_instruments() {
+        let options = crate::observe_profile::Options::default();
+        let sim = Simulation::new(RunConfig::default(), FACTORIAL_ARMS[7]).unwrap();
+        let (worker, snapshot) = Worker::spawn(sim).unwrap();
+        let mut app = OneiricApp::from_worker(&options, worker, snapshot, true, None);
+        let ctx = egui::Context::default();
+        app.field = Some(Arc::new(Field::new(&app.sim.world, 1, Quality::Balanced)));
+        app.field_packet_bytes = app.field.as_ref().unwrap().upload_bytes();
+        // Let egui settle its first-pass font and scroll measurements.
+        anchors(&mut app, &ctx);
+        let before = anchors(&mut app, &ctx);
+        assert_eq!(before.len(), 4);
+        app.running = true;
+        app.sim.tick = 100_000;
+        app.sim.memory_count = 999_999;
+        app.sim.stats.dream_nodes = 10_000_000;
+        app.fps = 144.0;
+        app.render_ms = 100.0;
+        // This is the exact state between poll_worker and draw_aetherium at each tick.
+        app.field = None;
+        let invalidated = anchors(&mut app, &ctx);
+        assert_eq!(before, invalidated);
+        app.field = Some(Arc::new(Field::new(&app.sim.world, 2, Quality::Balanced)));
+        assert_eq!(before, anchors(&mut app, &ctx));
+    }
 }

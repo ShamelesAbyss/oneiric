@@ -60,7 +60,14 @@ fn shade(point: Point) -> @location(0) vec4<f32> {
         let pulse = sin(seed * 10.0 + u.scene.x * 0.9);
         sparks = select(0.0, glint * food * (0.35 + 0.65 * pulse * pulse), seed > 0.94);
     }
-    rgb += domain * (filaments * 0.86 + sparks * vec3(0.37, 0.65, 0.67));
+    var habitat = filaments * 0.64 + sparks * vec3(0.22, 0.46, 0.47);
+    if u.dimensions.z > 0.5 && u.dimensions.z < 1.5 {
+        habitat = mix(vec3(0.025, 0.035, 0.065), vec3(0.08, 0.40, 0.38), food);
+    }
+    if u.dimensions.z > 1.5 {
+        habitat = mix(vec3(0.025, 0.025, 0.06), vec3(0.48, 0.08, 0.27), hazard);
+    }
+    rgb += domain * habitat;
     rgb += exp(-max(0.0, abs(domain_distance) - 0.0007) * 1150.0) * vec3(0.24, 0.13, 0.36);
     let stars = hash(floor(point.uv * vec2(162.0, 98.0)));
     let pin = 1.0 - smoothstep(0.02, 0.10, length(fract(point.uv * vec2(162.0, 98.0)) - vec2(0.5)));

@@ -20,11 +20,11 @@ impl Quality {
             Self::High => 192,
         }
     }
-    fn marker_limit(self) -> usize {
+    fn body_detail(self) -> usize {
         match self {
-            Self::Low => 96,
-            Self::Balanced => 256,
-            Self::High => 512,
+            Self::Low => 3,
+            Self::Balanced => 5,
+            Self::High => 7,
         }
     }
 }
@@ -310,6 +310,7 @@ pub(crate) struct Pass {
     pub time: f32,
     pub quality: Quality,
     pub aspect: f32,
+    pub layer: u8,
 }
 impl egui_wgpu::CallbackTrait for Pass {
     fn prepare(
@@ -371,7 +372,7 @@ impl egui_wgpu::CallbackTrait for Pass {
                 if gpu.srgb { 1.0 } else { 0.0 },
                 size.width as f32,
                 size.height as f32,
-                0.0,
+                f32::from(self.layer),
                 0.0,
             ];
             let mut bytes = [0; 48];
@@ -396,22 +397,8 @@ impl egui_wgpu::CallbackTrait for Pass {
     }
 }
 
-fn organism_point(
-    sim: &Snapshot,
-    rect: Rect,
-    mapping: Mapping,
-    org: &crate::model::Organism,
-) -> Pos2 {
-    mapping.point(
-        rect,
-        Vec2::new(
-            (f32::from(org.x) + 0.5) / f32::from(sim.world.width),
-            (f32::from(org.y) + 0.5) / f32::from(sim.world.height),
-        ),
-    )
-}
-
-pub(crate) struct Marks {
+pub(crate) struct Marks<'a> {
+    pub motion: &'a crate::creature::Motion,
     pub mapping: Mapping,
     pub time: f32,
     pub quality: Quality,
@@ -421,24 +408,18 @@ pub(crate) fn markers(
     sim: &Snapshot,
     painter: &egui::Painter,
     rect: Rect,
-    frame: &Marks,
+    frame: &Marks<'_>,
     selected: Option<u64>,
     pointer: Option<Pos2>,
 ) -> (Option<u64>, usize) {
-    let count = frame.quality.marker_limit().min(sim.population.len());
-    let forced = selected
-        .and_then(|id| sim.population.iter().position(|o| o.id == id))
-        .filter(|&i| i >= count);
+    let mut mesh = egui::epaint::Mesh::default();
     let mut found = None;
     let mut closest = 19.0;
     let mut shown = 0;
-    for i in 0..count {
-        let org = &sim.population[if i + 1 == count {
-            forced.unwrap_or(i)
-        } else {
-            i
-        }];
-        let point = organism_point(sim, rect, frame.mapping, org);
+    let span = Vec2::new(f32::from(sim.world.width), f32::from(sim.world.height));
+    for org in &sim.population {
+        let pose = frame.motion.pose(org, span);
+        let point = frame.mapping.point(rect, pose.position / span);
         if !rect.expand(20.0).contains(point) {
             continue;
         }
@@ -456,25 +437,31 @@ pub(crate) fn markers(
             Color32::from_rgb(121, 238, 218)
         };
         let active = selected == Some(org.id);
-        let size = 2.9 + org.energy.max(0.0).sqrt() * 0.9;
-        let phase = frame.time * 2.0 + (org.id % 19) as f32 * 0.48;
-        let bleed = size * (2.7 + 0.35 * phase.sin());
-        for (scale, alpha) in [(1.0, 12), (0.70, 21), (0.47, 40)] {
-            painter.circle_filled(
-                point,
-                bleed * scale,
-                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha),
-            );
-        }
+        let cell = (rect.width() / (frame.mapping.span.x * span.x))
+            .min(rect.height() / (frame.mapping.span.y * span.y));
+        let size = (cell * 0.42).clamp(3.5, 14.0) * (0.85 + org.energy.clamp(0.0, 16.0) * 0.015);
+        let detail = if active {
+            9
+        } else if sim.population.len() > 512 {
+            3
+        } else {
+            frame.quality.body_detail()
+        };
+        crate::creature::append(
+            &mut mesh,
+            org,
+            point,
+            pose,
+            crate::creature::Style {
+                size,
+                detail,
+                color,
+                ambient: frame.time,
+            },
+        );
         if dream {
             painter.circle_stroke(point, size * 1.68, Stroke::new(0.8_f32, color));
         }
-        painter.circle_filled(point, size * 0.60, color);
-        painter.circle_filled(
-            point + Vec2::new(-0.7, -0.7),
-            size * 0.29,
-            Color32::from_rgb(241, 240, 255),
-        );
         if active {
             painter.circle_stroke(
                 point,
@@ -490,6 +477,7 @@ pub(crate) fn markers(
             );
         }
     }
+    painter.add(egui::Shape::mesh(mesh));
     (found, shown)
 }
 
