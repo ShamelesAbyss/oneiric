@@ -34,6 +34,9 @@ pub(crate) struct Snapshot {
     pub genealogy: Vec<LineageRecord>,
     pub omitted_lineage_records: u64,
     pub focus: Option<u64>,
+    pub cognition: Option<crate::noctilucent::Brain>,
+    pub cognition_config: Option<crate::noctilucent::Config>,
+    pub cognitive_history: Vec<crate::noctilucent::History>,
 }
 
 impl Snapshot {
@@ -143,6 +146,9 @@ impl Snapshot {
             genealogy: sim.genealogy.clone(),
             omitted_lineage_records: sim.omitted_lineage_records(),
             focus,
+            cognition: None,
+            cognition_config: None,
+            cognitive_history: Vec::new(),
         }
     }
 
@@ -153,6 +159,10 @@ impl Snapshot {
 
 pub(crate) enum Command {
     Advance(u8),
+    Cognition {
+        seed: u64,
+        config: crate::noctilucent::Config,
+    },
     Inspect,
     Reset {
         seed: u64,
@@ -178,9 +188,64 @@ pub(crate) struct Worker {
     busy: bool,
 }
 
+enum Runtime {
+    Legacy(Box<Simulation>),
+    Cognitive(Box<crate::noctilucent::Lab>),
+}
+impl std::ops::Deref for Runtime {
+    type Target = Simulation;
+    fn deref(&self) -> &Simulation {
+        match self {
+            Self::Legacy(sim) => sim,
+            Self::Cognitive(lab) => &lab.core,
+        }
+    }
+}
+impl Runtime {
+    fn step(&mut self) {
+        match self {
+            Self::Legacy(sim) => sim.step(),
+            Self::Cognitive(lab) => lab.step(),
+        }
+    }
+    fn snapshot(&self, focus: Option<u64>) -> Snapshot {
+        let mut snapshot = Snapshot::capture(self, focus);
+        if let Self::Cognitive(lab) = self {
+            snapshot.cognition = focus.and_then(|id| lab.brains.get(&id)).cloned();
+            snapshot.cognition_config = Some(lab.config.clone());
+            snapshot.cognitive_history = lab.history.iter().rev().take(128).cloned().collect();
+            snapshot.cognitive_history.reverse();
+        }
+        snapshot
+    }
+    fn load(&self, path: &std::path::Path) -> anyhow::Result<Self> {
+        match self {
+            Self::Legacy(_) => {
+                persistence::load_checkpoint(path).map(|s| Self::Legacy(Box::new(s)))
+            }
+            Self::Cognitive(_) => {
+                persistence::load_cognitive(path).map(|s| Self::Cognitive(Box::new(s)))
+            }
+        }
+    }
+    fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        match self {
+            Self::Legacy(sim) => persistence::save_checkpoint(path, sim),
+            Self::Cognitive(lab) => persistence::save_cognitive(path, lab),
+        }
+    }
+}
+
 impl Worker {
-    pub fn spawn(mut sim: Simulation) -> std::io::Result<(Self, Snapshot)> {
-        let initial = Snapshot::capture(&sim, None);
+    pub fn spawn(sim: Simulation) -> std::io::Result<(Self, Snapshot)> {
+        Self::spawn_runtime(Runtime::Legacy(Box::new(sim)), None)
+    }
+    pub fn spawn_cognitive(lab: crate::noctilucent::Lab) -> std::io::Result<(Self, Snapshot)> {
+        let focus = lab.core.population.first().map(|o| o.id);
+        Self::spawn_runtime(Runtime::Cognitive(Box::new(lab)), focus)
+    }
+    fn spawn_runtime(mut sim: Runtime, focus: Option<u64>) -> std::io::Result<(Self, Snapshot)> {
+        let initial = sim.snapshot(focus);
         let (tx, commands) = mpsc::sync_channel(1);
         let (replies, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
@@ -196,6 +261,20 @@ impl Worker {
                             None
                         }
                         Command::Inspect => None,
+                        Command::Cognition { seed, config } => {
+                            let mut run = sim.config.clone();
+                            run.seed = seed;
+                            Some(match crate::noctilucent::Lab::new(run, config) {
+                                Ok(lab) => {
+                                    focus = lab.core.population.first().map(|o| o.id);
+                                    sim = Runtime::Cognitive(Box::new(lab));
+                                    replaced_world = true;
+                                    "New experimental cognitive cohort · separate checkpoint model"
+                                        .into()
+                                }
+                                Err(error) => format!("Cognitive reset failed: {error}"),
+                            })
+                        }
                         Command::Reset {
                             seed,
                             treatment,
@@ -210,7 +289,7 @@ impl Worker {
                             config.nest_mode = nest_mode;
                             Some(match Simulation::new(config, treatment) {
                                 Ok(replacement) => {
-                                    sim = replacement;
+                                    sim = Runtime::Legacy(Box::new(replacement));
                                     focus = None;
                                     replaced_world = true;
                                     format!("New run · seed {seed} · {}", treatment.code())
@@ -218,13 +297,11 @@ impl Worker {
                                 Err(error) => format!("Reset failed: {error}"),
                             })
                         }
-                        Command::Save(path) => {
-                            Some(match persistence::save_checkpoint(&path, &sim) {
-                                Ok(()) => format!("Checkpoint saved · {}", path.display()),
-                                Err(error) => format!("Save failed: {error}"),
-                            })
-                        }
-                        Command::Load(path) => Some(match persistence::load_checkpoint(path) {
+                        Command::Save(path) => Some(match sim.save(&path) {
+                            Ok(()) => format!("Checkpoint saved · {}", path.display()),
+                            Err(error) => format!("Save failed: {error}"),
+                        }),
+                        Command::Load(path) => Some(match sim.load(&path) {
                             Ok(loaded) => {
                                 sim = loaded;
                                 focus = None;
@@ -234,7 +311,7 @@ impl Worker {
                             Err(error) => format!("Load failed: {error}"),
                         }),
                     };
-                    let snapshot = Snapshot::capture(&sim, focus);
+                    let snapshot = sim.snapshot(focus);
                     if replies
                         .send(Reply {
                             snapshot,
@@ -384,5 +461,46 @@ mod tests {
         assert!(loaded.replaced_world);
         assert_eq!(loaded.snapshot.tick, 4);
         assert_eq!(loaded.snapshot.world.food, expected.world.food);
+    }
+}
+
+#[cfg(test)]
+mod cognitive_worker_tests {
+    use super::*;
+    fn reply(w: &mut Worker) -> Reply {
+        let r =
+            w.rx.recv_timeout(std::time::Duration::from_secs(20))
+                .unwrap();
+        w.busy = false;
+        r
+    }
+    #[test]
+    fn cognitive_worker_inspects_only_focus_and_preserves_model_on_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cognitive.json");
+        let lab = crate::noctilucent::Lab::new(
+            RunConfig {
+                population: 8,
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap();
+        let (mut worker, initial) = Worker::spawn_cognitive(lab).unwrap();
+        assert_eq!(initial.cognition.unwrap().owner, 0);
+        assert!(worker.submit(Command::Advance(4), Some(0)));
+        let snap = reply(&mut worker).snapshot;
+        assert_eq!(snap.cognition.unwrap().learning_updates, 4);
+        assert!(worker.submit(Command::Save(path.clone()), Some(0)));
+        reply(&mut worker);
+        assert!(persistence::load_checkpoint(&path).is_err());
+        assert!(worker.submit(Command::Advance(4), Some(0)));
+        reply(&mut worker);
+        assert!(worker.submit(Command::Load(path), Some(0)));
+        let loaded = reply(&mut worker).snapshot;
+        assert_eq!(loaded.tick, 4);
+        assert!(loaded.cognition_config.is_some());
+        assert!(worker.submit(Command::Inspect, Some(1)));
+        assert_eq!(reply(&mut worker).snapshot.cognition.unwrap().owner, 1);
     }
 }

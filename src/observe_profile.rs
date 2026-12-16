@@ -5,6 +5,9 @@ use std::{io::Write, path::PathBuf, time::Instant};
 pub struct Options {
     #[arg(long, default_value_t = 64)]
     pub population: usize,
+    /// Open a separately versioned cognitive checkpoint, paused.
+    #[arg(long)]
+    pub cognitive_checkpoint: Option<PathBuf>,
     /// Native viewport size in logical points; actual physical size is recorded in the report.
     #[arg(long, default_value_t = 1600, value_parser = clap::value_parser!(u32).range(1120..=7680))]
     pub width: u32,
@@ -28,6 +31,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             population: 64,
+            cognitive_checkpoint: None,
             width: 1600,
             height: 1020,
             quality: "balanced".into(),

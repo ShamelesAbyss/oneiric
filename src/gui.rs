@@ -22,6 +22,7 @@ enum View {
     SharedDreams,
     Memory,
     Genealogy,
+    Cognition,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dimension {
@@ -110,6 +111,7 @@ struct OneiricApp {
     telemetry_metric: usize,
     habitat_layer: u8,
     memory_focus: Option<(u64, u64, u64)>,
+    cognitive_options: crate::noctilucent::Config,
     collective_cursor: usize,
     layer_cursor: usize,
     render_ms: f32,
@@ -149,7 +151,12 @@ impl OneiricApp {
         };
         let sim = Simulation::new(config, FACTORIAL_ARMS[7])
             .expect("default simulation configuration is valid");
-        let (worker, sim) = Worker::spawn(sim)?;
+        let (worker, sim) = if let Some(path) = &observe.cognitive_checkpoint {
+            let lab = crate::persistence::load_cognitive(path).map_err(std::io::Error::other)?;
+            Worker::spawn_cognitive(lab)?
+        } else {
+            Worker::spawn(sim)?
+        };
         let wgpu_active = cc.wgpu_render_state.is_some();
         let profile = crate::observe_profile::Profile::new(
             observe.clone(),
@@ -174,12 +181,19 @@ impl OneiricApp {
         wgpu_active: bool,
         profile: Option<crate::observe_profile::Profile>,
     ) -> Self {
+        let cognitive = sim.cognition_config.is_some();
+        let cognitive_options = sim.cognition_config.clone().unwrap_or_default();
+        let selected_id = if cognitive { sim.focus } else { None };
         Self {
             next_seed: sim.config.seed,
             sim,
             worker,
             worker_available: true,
-            view: View::Waking,
+            view: if cognitive {
+                View::Cognition
+            } else {
+                View::Waking
+            },
             dimension: if wgpu_active {
                 Dimension::Aetherium
             } else {
@@ -188,7 +202,7 @@ impl OneiricApp {
             running: observe.active,
             speed: 8.0,
             accumulator: 0.0,
-            selected_id: None,
+            selected_id,
             target_yaw: 0.0,
             yaw: 0.0,
             pitch: 0.64,
@@ -209,6 +223,7 @@ impl OneiricApp {
             telemetry_metric: 0,
             habitat_layer: 0,
             memory_focus: None,
+            cognitive_options,
             collective_cursor: counterfactual::HORIZON,
             layer_cursor: 0,
             render_ms: 0.0,
@@ -228,7 +243,11 @@ impl OneiricApp {
             ridge_job: None,
             ridge_result: None,
             ridge_status: "Choose a local Ridge Check archive.".into(),
-            path: "oneiric_checkpoint.json".to_owned(),
+            path: if cognitive {
+                "oneiric-cognitive.json".into()
+            } else {
+                "oneiric_checkpoint.json".into()
+            },
             notice: "Ready · deterministic seed 44041".to_owned(),
             wgpu_active,
             profile,
@@ -246,6 +265,16 @@ impl OneiricApp {
         shared_mode: SharedMode,
         nest_mode: NestMode,
     ) {
+        if let Some(config) = self.sim.cognition_config.clone() {
+            if self.submit(WorldCommand::Cognition {
+                seed: self.next_seed,
+                config,
+            }) {
+                self.running = false;
+                self.accumulator = 0.0;
+            }
+            return;
+        }
         if self.submit(WorldCommand::Reset {
             seed: self.next_seed,
             treatment,
@@ -289,7 +318,7 @@ impl OneiricApp {
                     self.notice = notice;
                 }
                 if reply.replaced_world {
-                    self.selected_id = None;
+                    self.selected_id = self.sim.focus;
                     self.accumulator = 0.0;
                     self.next_seed = self.sim.config.seed;
                     self.layer_cursor = 0;
@@ -384,7 +413,28 @@ impl OneiricApp {
             ui.add(egui::Slider::new(&mut self.speed, 0.25..=60.0).logarithmic(true).text("ticks / s"));
             ui.add_space(10.0);
             ui.separator();
-            ui.collapsing("Research conditions and experiments", |ui| {
+            ui.collapsing("Noctilucent · experimental cognition", |ui| {
+                use crate::noctilucent::{MemoryMode,Controller};
+                ui.small("Starts a new cohort. Save your current world first.");
+                ui.horizontal(|ui| {ui.selectable_value(&mut self.cognitive_options.memory,MemoryMode::Legacy,"Original memory");
+                    ui.selectable_value(&mut self.cognitive_options.memory,MemoryMode::Hierarchical,"Hierarchical");});
+                ui.horizontal(|ui| {ui.selectable_value(&mut self.cognitive_options.controller,Controller::Global,"Global values");
+                    ui.selectable_value(&mut self.cognitive_options.controller,Controller::Contextual,"Contextual");});
+                ui.checkbox(&mut self.cognitive_options.plasticity,"Learn contextual parameters");
+                if ui.add_enabled(!self.worker.busy(),egui::Button::new("NEW COGNITIVE COHORT")).clicked()
+                    && self.submit(WorldCommand::Cognition {seed:self.next_seed,config:self.cognitive_options.clone()}) {
+                        self.running=false;self.accumulator=0.0;
+                    }
+                if self.sim.cognition_config.is_some() && ui.button("INNER SANCTUM").clicked() {self.view=View::Cognition;}
+                if ui.add_enabled(!self.worker.busy(),egui::Button::new("NEW LEGACY COHORT")).clicked()
+                    && self.submit(WorldCommand::Reset {seed:self.next_seed,treatment:FACTORIAL_ARMS[7],
+                        dream_mode:DreamMode::Replay,shared_mode:SharedMode::Replay,nest_mode:NestMode::Off}) {
+                    self.running=false;self.accumulator=0.0;
+                }
+                ui.small("Adaptive sleep and branching dreams are not active in this model.");
+            });
+            ui.add_enabled_ui(self.sim.cognition_config.is_none(), |ui| {
+            ui.collapsing("Legacy research conditions and experiments", |ui| {
             ui.label(egui::RichText::new("FACTORIAL CONDITIONS").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             let mut arm_idx = FACTORIAL_ARMS.iter().position(|a| a.code() == self.sim.treatment.code()).unwrap_or(7);
             ui.add_enabled_ui(self.worker_available && !self.worker.busy(), |ui| {
@@ -479,6 +529,7 @@ impl OneiricApp {
             ui.add_space(7.0);
             ui.separator();
             });
+            });
             ui.label(egui::RichText::new("PERSISTENCE · GPU BUDGET").size(11.0).strong().color(Color32::from_rgb(162, 137, 255)));
             ui.horizontal(|ui| { ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(195.0));
                 let ready = self.worker_available && !self.worker.busy();
@@ -559,7 +610,7 @@ impl OneiricApp {
                 }
                 ui.horizontal_wrapped(|ui| {
                     for (view, label) in [(View::Dreams, "Enter dream"), (View::SharedDreams, "Group"),
-                        (View::Memory, "Memories"), (View::Genealogy, "Lineage")]
+                        (View::Memory, "Memories"), (View::Genealogy, "Lineage"), (View::Cognition,"Cognition")]
                     {
                         if ui.button(label).clicked() { self.view = view; }
                     }
@@ -867,6 +918,7 @@ impl OneiricApp {
                         View::SharedDreams => self.draw_shared_dreams(&painter, rect),
                         View::Memory => self.draw_memory(&painter, rect),
                         View::Genealogy => self.draw_genealogy(&painter, rect),
+                        View::Cognition => self.draw_cognition(&painter, rect),
                     }
                     if response.clicked()
                         && self.view == View::Waking
@@ -1981,6 +2033,174 @@ impl OneiricApp {
             if painter.ctx().input(|i| i.pointer.primary_clicked()) {
                 self.selected_id = Some(*id);
             }
+        }
+    }
+
+    fn draw_cognition(&self, painter: &egui::Painter, rect: Rect) {
+        let color = Color32::from_rgb(209, 192, 247);
+        let Some(brain) = &self.sim.cognition else {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Create a Noctilucent cohort, select a specimen, then inspect Cognition.",
+                FontId::proportional(16.0),
+                color,
+            );
+            return;
+        };
+        let left = rect.left() + 24.0;
+        let top = rect.top() + 22.0;
+        painter.text(
+            Pos2::new(left, top),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "INNER SANCTUM · specimen {} · decision tick {:?} · chosen action {}",
+                brain.owner, brain.decision_tick, brain.chosen_action
+            ),
+            FontId::monospace(12.0),
+            color,
+        );
+        painter.text(
+            Pos2::new(left, top + 25.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "Measured reward {:?} · contextual updates {} · prediction MSE {}",
+                brain.measured_reward,
+                brain.learning_updates,
+                if brain.prediction_count == 0 {
+                    "unmeasured".into()
+                } else {
+                    format!(
+                        "{:.5}",
+                        brain.squared_error_sum / brain.prediction_count as f64
+                    )
+                }
+            ),
+            FontId::monospace(11.0),
+            color,
+        );
+        painter.text(
+            Pos2::new(left, top + 43.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "Active modes: {:?} · predictions before update; displayed weights after update",
+                self.sim
+                    .cognition_config
+                    .as_ref()
+                    .map(|c| (c.memory, c.controller))
+            ),
+            FontId::monospace(9.0),
+            color,
+        );
+        let column = (rect.width() - 48.0) / 5.0;
+        for action in 0..5 {
+            let x = left + action as f32 * column;
+            painter.text(
+                Pos2::new(x, top + 60.0),
+                egui::Align2::LEFT_TOP,
+                format!(
+                    "ACTION {action}\nprediction {:+.3}",
+                    brain.predictions[action]
+                ),
+                FontId::monospace(11.0),
+                if action == usize::from(brain.chosen_action) {
+                    Color32::from_rgb(103, 238, 211)
+                } else {
+                    color
+                },
+            );
+            for (i, name) in crate::noctilucent::INPUT_NAMES.iter().enumerate() {
+                let y = top + 105.0 + i as f32 * 34.0;
+                painter.text(
+                    Pos2::new(x, y),
+                    egui::Align2::LEFT_TOP,
+                    *name,
+                    FontId::proportional(10.0),
+                    color,
+                );
+                painter.text(
+                    Pos2::new(x, y + 13.0),
+                    egui::Align2::LEFT_TOP,
+                    format!(
+                        "x {:+.3} · w {:+.3}",
+                        brain.inputs[action][i], brain.weights[action][i]
+                    ),
+                    FontId::monospace(10.0),
+                    Color32::from_rgb(155, 185, 197),
+                );
+            }
+        }
+        let memory_top = top + 400.0;
+        painter.text(Pos2::new(left,memory_top),egui::Align2::LEFT_TOP,
+            format!("HIPPOCAMPUS · working {} · episodic {} · patterns {} · graph edges {}\nPersonal / social waking records retain original source and tick. Inferred and synthetic evidence are separate.\nPrediction is the learned reward estimate; measured reward is the actual previous decision outcome.",
+                brain.memory.working.len(),brain.memory.episodes.len(),brain.memory.patterns.len(),brain.memory.edges.len()),FontId::monospace(10.5),color);
+        let nodes: Vec<_> = brain
+            .memory
+            .episodes
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let p = Pos2::new(
+                    left + 20.0
+                        + i as f32 * (rect.width() - 90.0)
+                            / brain.memory.episodes.len().max(1) as f32,
+                    memory_top + 90.0,
+                );
+                (crate::hippocampus::Key::of(&e.memory), p, e)
+            })
+            .collect();
+        for edge in &brain.memory.edges {
+            if let (Some(a), Some(b)) = (
+                nodes.iter().find(|n| n.0 == edge.from),
+                nodes.iter().find(|n| n.0 == edge.to),
+            ) {
+                painter.line_segment(
+                    [a.1, b.1],
+                    Stroke::new(0.7_f32, Color32::from_rgba_unmultiplied(162, 113, 229, 95)),
+                );
+            }
+        }
+        for (key, p, e) in nodes {
+            if brain.memory.working.contains(&key) {
+                painter.circle_stroke(p, 9.0, Stroke::new(0.8_f32, Color32::WHITE));
+            }
+            painter.circle_filled(p, 3.0 + e.memory.salience * 3.0, cue_color(e.memory.cue));
+            if painter
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|cursor| cursor.distance(p) < 12.0)
+            {
+                painter.text(
+                    p - Vec2::new(0.0, 14.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    format!(
+                        "source {} · tick {} · {:?} · {:?}",
+                        e.memory.source_id, e.memory.created_tick, e.origin, e.memory.cue
+                    ),
+                    FontId::monospace(10.0),
+                    Color32::WHITE,
+                );
+            }
+        }
+        for (i, pattern) in brain.memory.patterns.iter().enumerate() {
+            let x = left + i as f32 * (rect.width() - 48.0) / 4.0;
+            painter.text(
+                Pos2::new(x, memory_top + 125.0),
+                egui::Align2::LEFT_TOP,
+                format!(
+                    "PATTERN ({}, {}) · {:?}\n{} exact support observations",
+                    pattern.x,
+                    pattern.y,
+                    pattern.cue,
+                    pattern.support.len()
+                ),
+                FontId::monospace(10.0),
+                color,
+            );
+        }
+        if let Some(h) = self.sim.cognitive_history.last() {
+            painter.text(rect.left_bottom()+Vec2::new(24.0,-14.0),egui::Align2::LEFT_BOTTOM,
+                format!("Recorded tick {} · total food {:.3} · retained observations {} · births {} · deaths {} · history {}/512",h.tick,h.available_food,h.memories,h.births,h.deaths,self.sim.cognitive_history.len()),FontId::monospace(10.0),color);
         }
     }
 

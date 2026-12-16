@@ -20,6 +20,48 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run or resume a separately versioned, headless cognitive ecosystem.
+    Cognitive {
+        #[arg(long)]
+        input: Option<PathBuf>,
+        #[arg(long, default_value = "oneiric-cognitive.json")]
+        output: PathBuf,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        population: Option<usize>,
+        #[arg(long, default_value_t = 96, value_parser=clap::value_parser!(u64).range(0..=100000))]
+        ticks: u64,
+        #[arg(long, value_enum)]
+        memory: Option<oneiric::noctilucent::MemoryMode>,
+        #[arg(long, value_enum)]
+        controller: Option<oneiric::noctilucent::Controller>,
+        #[arg(long)]
+        frozen: bool,
+    },
+    /// Run the prespecified yoked acquisition and frozen held-out cognitive study.
+    CognitiveStudy {
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 12)]
+        blocks: u8,
+        #[arg(long, default_value_t = 12)]
+        founders: usize,
+        #[arg(long, default_value_t = 96)]
+        training_ticks: u64,
+    },
+    /// Independently regenerate a cognitive study and reject changed evidence.
+    AuditCognitiveStudy {
+        #[arg(long)]
+        input: PathBuf,
+    },
+    /// Print exact recorded cognitive state for one organism (no simulation advancement).
+    InspectCognition {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        organism: u64,
+    },
     /// Open a disposable ecosystem with explicit native display and measurement controls.
     Observe(oneiric::observe_profile::Options),
     /// Run a matched-seed 32-arm treatment experiment without opening a window.
@@ -163,6 +205,86 @@ enum Command {
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         None => oneiric::gui::launch(),
+        Some(Command::Cognitive {
+            input,
+            output,
+            seed,
+            population,
+            ticks,
+            memory,
+            controller,
+            frozen,
+        }) => {
+            anyhow::ensure!(
+                input.is_none()
+                    || (seed.is_none()
+                        && population.is_none()
+                        && memory.is_none()
+                        && controller.is_none()
+                        && !frozen),
+                "resume uses persisted configuration; start a new checkpoint to change cognitive treatments"
+            );
+            let mut lab = if let Some(path) = input {
+                persistence::load_cognitive(path)?
+            } else {
+                oneiric::noctilucent::Lab::new(
+                    RunConfig {
+                        seed: seed.unwrap_or(44041),
+                        population: population.unwrap_or(64),
+                        ..Default::default()
+                    },
+                    oneiric::noctilucent::Config {
+                        memory: memory.unwrap_or(oneiric::noctilucent::MemoryMode::Hierarchical),
+                        controller: controller
+                            .unwrap_or(oneiric::noctilucent::Controller::Contextual),
+                        plasticity: !frozen,
+                        ..Default::default()
+                    },
+                )?
+            };
+            for _ in 0..ticks {
+                lab.step();
+            }
+            persistence::save_cognitive(&output, &lab)?;
+            println!(
+                "{} · tick {} · living {}",
+                oneiric::noctilucent::MODEL,
+                lab.core.tick,
+                lab.core.population.len()
+            );
+            Ok(())
+        }
+        Some(Command::CognitiveStudy {
+            output,
+            blocks,
+            founders,
+            training_ticks,
+        }) => {
+            let a = oneiric::cognitive_study::run(blocks, founders, training_ticks)?;
+            persistence::save_cognitive_study(output, &a)?;
+            for c in &a.contrasts {
+                println!(
+                    "{}: mean {:+.6}, 95% seed-block bootstrap [{:+.6}, {:+.6}]",
+                    c.name, c.mean, c.ci95[0], c.ci95[1]
+                );
+            }
+            Ok(())
+        }
+        Some(Command::AuditCognitiveStudy { input }) => {
+            let bytes = persistence::read_study_bytes(input)?;
+            oneiric::cognitive_study::audit(&bytes)?;
+            println!("Exact cognitive study replay verified");
+            Ok(())
+        }
+        Some(Command::InspectCognition { input, organism }) => {
+            let lab = persistence::load_cognitive(input)?;
+            let brain = lab
+                .brains
+                .get(&organism)
+                .context("organism is not living in this cognitive checkpoint")?;
+            println!("{}", serde_json::to_string_pretty(brain)?);
+            Ok(())
+        }
         Some(Command::Observe(options)) => oneiric::gui::observe(options),
         Some(Command::Run {
             seed,
