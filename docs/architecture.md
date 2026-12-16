@@ -60,3 +60,36 @@ Experiment archives contain metadata plus each replicate’s treatment, outcome,
 ## Platform boundaries
 
 Core modules do not require a display, GPU, native window, or AI API. The GUI uses WGPU and is built for Linux and Windows by GitHub Actions. GPU drivers and system libraries remain host responsibilities. CI performs compilation and CPU tests; it does not assert that a physical GPU is available or visually validate the application on the runners.
+
+## Noctilucent experimental boundary
+
+The legacy `Simulation` schema and model identifier are preserved. A separate
+`noctilucent::Lab` envelope uses `oneiric-noctilucent-hippocampus-prometheus-1` and
+cognitive schema 1. It wraps the legacy ecology with keyed, read-only per-agent
+policy residuals and owns additional memory/controller/history state. Calling the
+legacy `step()` supplies no residual and executes the original arithmetic and RNG
+order. Legacy and cognitive loaders reject the other envelope. No migration exists.
+
+HIPPOCAMPUS keeps eight working keys, sixteen episodes, four patterns with four
+exact support records each, and 96 graph edges by default. Thus at most 32 waking
+observations are retained (duplicates between layers are possible), matching the
+original trace cap; graph and parameter metadata are extra storage. All budgets
+have fixed hard maxima. Temporal and spatial edges join retained actual records;
+retrieval reads matching location/context and at most one graph hop. Strength uses
+salience, age, repeated support and a bounded heuristic, not a calibrated probability.
+Synthetic/inferred evidence has its own type and cannot become a waking observation.
+
+PROMETHEUS is an eight-feature linear residual controller over the existing reactive
+food/hazard prior. There are 40 weights, keyed initial values, normalized bounded
+updates and explicit frozen-parameter controls. It has no neural-network dependency,
+learned predictive habitat or sleep-pressure input. Prediction and measurement are
+stored separately, with the decision tick and action. The inspector labels
+pre-update predictions and current post-update weights. Learned parameters and
+memories are not inherited by offspring.
+
+The Lab retains a rolling 512-tick history of actual food, retained record and graph
+counts, living-controller learning/error summaries, four genome means, population,
+and cumulative births/deaths. This is a recent window, not reconstructed earlier
+history. The native snapshot exposes at most 128 recent rows and one selected brain.
+Full ancestral genomes, cognitive inheritance and event-rate histories remain later
+milestones. The worker never repurposes a legacy checkpoint as cognitive state.

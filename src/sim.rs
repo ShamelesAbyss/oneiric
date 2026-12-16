@@ -38,6 +38,13 @@ struct Decision {
     y: u16,
 }
 
+/// Experimental residuals are detached from legacy serialized state.
+pub(crate) struct CognitiveBias {
+    pub scores: [f32; ACTION_COUNT],
+    pub replace_global: bool,
+    pub replace_recall: bool,
+}
+
 const BASAL_ENERGY: f32 = 0.10;
 pub(crate) const TRACE_LIMIT: usize = 100_000;
 pub(crate) const SHARED_LIMIT: usize = 20_000;
@@ -109,6 +116,10 @@ impl Simulation {
     }
 
     pub fn step(&mut self) {
+        self.step_with_cognition(None);
+    }
+
+    pub(crate) fn step_with_cognition(&mut self, cognition: Option<&BTreeMap<u64, CognitiveBias>>) {
         if self.tick >= crate::model::MAX_TICKS {
             return;
         }
@@ -119,7 +130,16 @@ impl Simulation {
             return;
         }
         let now = self.tick;
-        let policy = |org: &Organism| decide(org, &self.world, &self.config, self.treatment, now);
+        let policy = |org: &Organism| {
+            decide_biased(
+                org,
+                &self.world,
+                &self.config,
+                self.treatment,
+                now,
+                cognition.and_then(|b| b.get(&org.id)),
+            )
+        };
         // Small cohorts do less work than the Rayon dispatch overhead on the measured host.
         // Both paths preserve indexed order and use exactly the same entity-keyed streams.
         let decisions: Vec<Decision> = if self.population.len() < 256 {
@@ -688,6 +708,17 @@ fn decide(
     treatment: Treatment,
     tick: u64,
 ) -> Decision {
+    decide_biased(org, world, config, treatment, tick, None)
+}
+
+fn decide_biased(
+    org: &Organism,
+    world: &World,
+    config: &RunConfig,
+    treatment: Treatment,
+    tick: u64,
+    bias: Option<&CognitiveBias>,
+) -> Decision {
     // Action order is stable: stay, north, east, south, west. Fixed tie-breaking plus keyed noise
     // make decisions independent of Rayon execution order and thread count.
     let w = world.width;
@@ -721,12 +752,15 @@ fn decide(
         if action != 0 {
             score -= 0.045;
         }
-        if treatment.active().reward_learning {
+        if treatment.active().reward_learning && !bias.is_some_and(|b| b.replace_global) {
             score += org.q_values[action] * 0.35;
         }
-        if treatment.active().trace_recall {
+        if treatment.active().trace_recall && !bias.is_some_and(|b| b.replace_recall) {
             let recalled = memory::recall(org, cue, tick);
             score += recalled.action_bias[action] * 0.08;
+        }
+        if let Some(bias) = bias {
+            score += bias.scores[action];
         }
         score += (rng.unit_f32() - 0.5) * org.genome.exploration * 0.3;
         if score > best_score {
@@ -739,6 +773,18 @@ fn decide(
         }
     }
     best
+}
+
+pub(crate) fn cognitive_action(
+    org: &Organism,
+    world: &World,
+    config: &RunConfig,
+    treatment: Treatment,
+    tick: u64,
+    bias: Option<&CognitiveBias>,
+) -> (u8, u16, u16) {
+    let d = decide_biased(org, world, config, treatment, tick, bias);
+    (d.action, d.x, d.y)
 }
 
 /// Evaluate the real waking policy without mutating the organism or arena.

@@ -33,6 +33,21 @@ fn main() {
                     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                         (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
                     });
+                    let baseline =
+                        include_str!("../docs/performance/noctilucent-v060-baseline.csv");
+                    let key = format!("{threads},{population},{seed},1000,");
+                    let expected = baseline
+                        .lines()
+                        .find(|line| line.starts_with(&key))
+                        .expect("registered legacy baseline")
+                        .split(',')
+                        .next_back()
+                        .expect("fingerprint");
+                    assert_eq!(
+                        format!("{hash:016x}"),
+                        expected,
+                        "legacy serialized state changed"
+                    );
                     println!(
                         "{threads},{population},{seed},1000,{},{elapsed},{hash:016x}",
                         sim.population.len()

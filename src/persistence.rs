@@ -307,3 +307,106 @@ mod tests {
         );
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CognitiveCheckpoint {
+    schema_version: u32,
+    model_version: String,
+    rng_version: String,
+    lab: crate::noctilucent::Lab,
+}
+
+#[derive(Serialize)]
+struct BorrowedCognitiveCheckpoint<'a> {
+    schema_version: u32,
+    model_version: &'static str,
+    rng_version: &'static str,
+    lab: &'a crate::noctilucent::Lab,
+}
+
+pub fn save_cognitive(path: impl AsRef<Path>, lab: &crate::noctilucent::Lab) -> anyhow::Result<()> {
+    lab.validate()?;
+    atomic_json(
+        path.as_ref(),
+        &BorrowedCognitiveCheckpoint {
+            schema_version: 1,
+            model_version: crate::noctilucent::MODEL,
+            rng_version: crate::RNG_VERSION,
+            lab,
+        },
+        CHECKPOINT_BYTES,
+    )
+}
+
+pub fn load_cognitive(path: impl AsRef<Path>) -> anyhow::Result<crate::noctilucent::Lab> {
+    let file = File::open(path)?;
+    anyhow::ensure!(
+        file.metadata()?.is_file() && file.metadata()?.len() <= CHECKPOINT_BYTES,
+        "cognitive checkpoint must be a regular file at most 128 MiB"
+    );
+    let mut reader = BufReader::new(file.take(CHECKPOINT_BYTES + 1));
+    let envelope: CognitiveCheckpoint = serde_json::from_reader(&mut reader)?;
+    anyhow::ensure!(
+        reader.get_ref().limit() > 0
+            && envelope.schema_version == 1
+            && envelope.model_version == crate::noctilucent::MODEL
+            && envelope.rng_version == crate::RNG_VERSION,
+        "unsupported cognitive checkpoint version; no implicit migration"
+    );
+    envelope.lab.validate()?;
+    Ok(envelope.lab)
+}
+
+pub fn save_cognitive_study(
+    path: impl AsRef<Path>,
+    study: &crate::cognitive_study::Archive,
+) -> anyhow::Result<()> {
+    write_json(path.as_ref(), study, STUDY_BYTES, false)
+}
+
+#[cfg(test)]
+mod cognitive_tests {
+    use super::*;
+    #[test]
+    fn cognitive_continuation_is_exact_and_wrong_model_or_malformed_state_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("cognitive.json");
+        let mut lab = crate::noctilucent::Lab::new(
+            crate::model::RunConfig {
+                population: 8,
+                ..Default::default()
+            },
+            Default::default(),
+        )
+        .unwrap();
+        for _ in 0..24 {
+            lab.step();
+        }
+        save_cognitive(&p, &lab).unwrap();
+        assert!(load_checkpoint(&p).is_err());
+        let mut split = load_cognitive(&p).unwrap();
+        for _ in 0..24 {
+            lab.step();
+            split.step();
+        }
+        let expected = serde_json::to_vec(&lab).unwrap();
+        let actual = serde_json::to_vec(&split).unwrap();
+        let first = expected.iter().zip(&actual).position(|(a, b)| a != b);
+        assert!(
+            expected == actual,
+            "cognitive continuation differs at byte {first:?}"
+        );
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        json["model_version"] = "oneiric-model-ouroboros-1".into();
+        std::fs::write(&p, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(load_cognitive(&p).is_err());
+        split.brains.values_mut().next().unwrap().weights[0][0] = 20.0;
+        assert!(save_cognitive(&p, &split).is_err());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&p).unwrap()).unwrap(),
+            json
+        );
+    }
+}
