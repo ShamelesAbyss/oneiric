@@ -10,12 +10,36 @@ This is a programmed software model, not a theory of biological sleep. “Dreami
 
 [Reclamation audit and v0.3.0 baseline](docs/reclamation-baseline.md) · [Original visual identity](docs/brand/README.md) · [Morpheus dream laboratory](docs/morpheus-ascendant.md) · [Phantasos group habitats](docs/phantasos.md) · [Ouroboros nested habitats](docs/ouroboros.md) · [Aetherium GPU observatory](docs/aetherium-observatory.md) · [Paired held-out study](docs/scientific-method.md)
 
-**Latest stable: [v0.6.0 | Living Dreamscape](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.6.0).**
-[Windows x64 EXE](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-windows-x64.exe) · [Windows x64 portable ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-windows-x64.zip) · [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/ONEIRIC-v0.6.0-linux-x64.tar.gz) · [SHA-256 checksums](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/SHA256SUMS)
+**Latest stable: [v0.7.0 | Noctilucent](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.7.0).**
+[Windows x64 EXE](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.7.0/ONEIRIC-v0.7.0-windows-x64.exe) · [Windows x64 portable ZIP](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.7.0/ONEIRIC-v0.7.0-windows-x64.zip) · [Linux x64 tarball](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.7.0/ONEIRIC-v0.7.0-linux-x64.tar.gz) · [SHA-256 checksums](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.7.0/SHA256SUMS)
 
-[Release notes](docs/releases/v0.6.0.md) · [Release manifest](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.6.0/release-manifest.json) · [Native acceptance checklist](docs/releases/native-acceptance.md)
+[Release notes](docs/releases/v0.7.0.md) · [Release manifest](https://github.com/ShamelesAbyss/oneiric/releases/download/v0.7.0/release-manifest.json) · [Native acceptance checklist](docs/releases/native-acceptance.md)
 
 **Research tools in Ridge Observatory:** [Evidence Ledger](docs/scientific-method.md) adds `audit-study` for archive validation and optional replay. [Yoked Chorus](docs/yoked-chorus.md) compares shared and partitioned dream habitats with direct memory transfer under matched decision budgets. [Chorus Observatory](docs/yoked-chorus.md#offline-observatory) adds `audit-chorus` and a standalone plot of the paired results. [Ridge Check](docs/research/ridge-confirmation.md) adds a held-out layout test, reproducible SVG and CSV evidence, and a read-only native Evidence Desk. The earlier [v0.4.0 Lucid Ascension](https://github.com/ShamelesAbyss/oneiric/releases/tag/v0.4.0) remains available.
+
+## Noctilucent: experimental cognitive foundation
+
+An opt-in, separately versioned model adds working, episodic and consolidated
+memory, source-linked spatial/temporal associations, and a compact contextual
+controller with inspectable inputs, parameters, predictions and measured reward.
+Legacy behavior, checkpoints and research archives retain exact replay.
+
+The registered six-arm study **does not establish a held-out performance benefit**:
+all five pointwise 95% seed-block intervals include zero. Adaptive sleep, branching
+predictive dreams, social trust and cognitive genetics remain later milestones.
+See the [protocol](docs/research/noctilucent-protocol.md),
+[results](docs/research/noctilucent-results.md), and [release notes](docs/releases/v0.7.0.md).
+
+```sh
+oneiric cognitive --population 64 --ticks 96 --output noctilucent.json
+oneiric inspect-cognition --input noctilucent.json --organism 0
+oneiric observe --cognitive-checkpoint noctilucent.json
+```
+
+The ordinary launch remains legacy. Use **Noctilucent · experimental cognition**
+to explicitly start a new cohort; select a specimen and enter **Cognition / Inner
+Sanctum**. Save first to keep the current world. Cognitive and legacy loaders reject
+the other format; there is no silent checkpoint conversion.
 
 ## Living Dreamscape observatory
 

@@ -2038,7 +2038,12 @@ impl OneiricApp {
 
     fn draw_cognition(&self, painter: &egui::Painter, rect: Rect) {
         let color = Color32::from_rgb(209, 192, 247);
-        let Some(brain) = &self.sim.cognition else {
+        let Some(brain) = self
+            .sim
+            .cognition
+            .as_ref()
+            .filter(|b| Some(b.owner) == self.selected_id)
+        else {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2048,6 +2053,12 @@ impl OneiricApp {
             );
             return;
         };
+        if brain.decision_tick.is_none() {
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER,
+                "No cognitive decision is recorded yet. Press STEP or RUN to observe actual inputs and outcomes.",
+                FontId::proportional(15.0), color);
+            return;
+        }
         let left = rect.left() + 24.0;
         let top = rect.top() + 22.0;
         painter.text(

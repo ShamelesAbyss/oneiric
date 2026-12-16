@@ -21,6 +21,8 @@ def main(received, index, evidence, out):
         or manifest["version"] != f"oneiric {tag[1:]}"
         or not manifest["checkpoint_bytes_equal_across_platforms"]
         or not manifest["study_bytes_equal_across_platforms"]
+        or not manifest["cognitive_checkpoint_bytes_equal_across_platforms"]
+        or not manifest["cognitive_study_bytes_equal_across_platforms"]
     ):
         raise ValueError("release requires the exact source, version, and cross-platform replay parity")
 
@@ -59,6 +61,14 @@ def main(received, index, evidence, out):
     capture_name = f"{stem}-ridge-evidence-linux.png"
     shutil.copyfile(capture, out / capture_name)
     recorded[capture_name] = sha(out / capture_name)
+    cognitive = evidence / "noctilucent-native.png"
+    header = cognitive.read_bytes()[:24]
+    if header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" or int.from_bytes(header[16:20],"big") < 1120 or int.from_bytes(header[20:24],"big") < 760:
+        raise ValueError("cognitive native capture missing or truncated")
+    cognitive_name = f"{stem}-cognitive-inspector-linux.png"
+    shutil.copyfile(cognitive,out / cognitive_name)
+    recorded[cognitive_name] = sha(out / cognitive_name)
+    manifest["cognitive_capture"] = {"name": cognitive_name,"source_commit":source,"sha256":recorded[cognitive_name]}
     manifest["state"] = "qualified for stable distribution"
     manifest["ridge_evidence_capture"] = {
         "name": capture_name,

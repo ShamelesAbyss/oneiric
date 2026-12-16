@@ -93,3 +93,16 @@ and cumulative births/deaths. This is a recent window, not reconstructed earlier
 history. The native snapshot exposes at most 128 recent rows and one selected brain.
 Full ancestral genomes, cognitive inheritance and event-rate histories remain later
 milestones. The worker never repurposes a legacy checkpoint as cognitive state.
+
+Storage clarification: the 32-record comparison is the policy-retrievable observation
+budget. The experimental wrapper also retains the legacy waking trace ledger for
+source compatibility and recording; hierarchical retrieval does not consult that
+ledger in addition to its own store. These extra recording copies, graph metadata,
+and parameters are real overhead, included in serialized-size/resource measurements.
+The study does not claim matched resident bytes or matched CPU instruction counts.
+
+Cognitive checkpoint I/O has its own 512 MiB hard byte budget; legacy checkpoint
+I/O remains capped at 128 MiB. The new model fixes the underlying recording ledger
+at 32 records per organism and admits only its awake-isolated learning treatment.
+Other memory graph budgets are explicit in Config. Oversized or invalid writes fail
+atomically without replacing the last valid checkpoint.

@@ -287,6 +287,10 @@ pub struct Lab {
 impl Lab {
     pub fn new(run: RunConfig, config: Config) -> Result<Self> {
         config.budget.validate()?;
+        ensure!(
+            run.memory_capacity == 32,
+            "cognitive v1 uses the registered 32-record legacy trace ledger"
+        );
         let core = Simulation::new(run, FACTORIAL_ARMS[1])?;
         let brains = core
             .population
@@ -415,6 +419,14 @@ impl Lab {
     pub fn validate(&self) -> Result<()> {
         self.core.validate()?;
         self.config.budget.validate()?;
+        ensure!(
+            self.core.config.memory_capacity == 32,
+            "cognitive v1 requires its fixed trace ledger cap"
+        );
+        ensure!(
+            self.core.treatment.code() == FACTORIAL_ARMS[1].code(),
+            "this cognitive model requires its awake isolated acquisition treatment"
+        );
         ensure!(
             self.brains.len() == self.core.population.len()
                 && !self.history.is_empty()

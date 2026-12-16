@@ -213,7 +213,6 @@ impl Store {
         let mut numerator = 0.0;
         let mut denominator = 0.0;
         // Deduplicate exact source/record pairs shared between episodes and consolidated support.
-        let mut seen = BTreeSet::new();
         let mut matched = BTreeSet::new();
         for e in self
             .episodes
@@ -221,21 +220,23 @@ impl Store {
             .chain(self.patterns.iter().flat_map(|p| p.support.iter()))
         {
             let m = &e.memory;
-            if !seen.insert(Key::of(m)) {
-                continue;
-            }
             let Some(o) = m.observation else {
                 continue;
             };
             if o.x != x || o.y != observation.y {
                 continue;
             }
-            matched.insert(Key::of(m));
+            if !matched.insert(Key::of(m)) {
+                continue;
+            }
             let freshness = 1.0 / (1.0 + tick.saturating_sub(m.created_tick) as f32 * 0.01);
             let context = if m.cue == cue { 1.0 } else { 0.5 };
             let weight = m.salience * freshness * context;
             numerator += m.valence * weight;
             denominator += weight;
+        }
+        if matched.is_empty() {
+            return 0.0;
         }
         let mut associated = BTreeSet::new();
         for edge in &self.edges {

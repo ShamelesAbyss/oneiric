@@ -45,17 +45,43 @@ fixed frozen-parameter held-out probes, raw founder/case outcomes, independent s
 blocks, and pointwise bootstrap intervals. It tests limited transfer, not survival,
 adaptive dreaming, consciousness or general intelligence.
 
-The v0.6.0 headless scaling baseline completed for 64/256/512 founders and one/four
-workers with matching full-state hashes. Raw local baseline is in the parent work
-folder until archived into docs/performance.
+The v0.6.0 scaling baseline completed for 64/256/512 founders and one/four
+workers with identical full-state hashes. The legacy scaling benchmark now asserts
+all 18 recorded fingerprints in docs/performance/noctilucent-v060-baseline.csv.
 
-The initial test pass found a cognitive floating-point checkpoint continuation
-failure (64 passed, one failed). Enabling JSON float_roundtrip parsing corrected it.
-The next full locked suite passed all 65 tests, including exact cognitive resume,
-legacy state parity, cross-worker equality, archive audits, memory bounds, worker
-inspection and the RUN sidebar layout regression. New study results and optimized
-cognitive performance measurements are still pending. Baseline fingerprints are now
-asserted by the legacy scaling benchmark.
+Local locked suite: 65 tests passed, including exact cognitive continuation,
+legacy byte parity, cross-worker equality, archived protocols and RUN layout.
+A previous floating-point JSON continuation failure was corrected with exact
+float_roundtrip parsing. Strict Clippy passed. The source is formatted; hosted CI
+and stable qualification must check the exact release commit, not infer success
+from earlier local runs.
+
+The full registered study ran and audited exactly. All five intervals include
+zero; there is no demonstrated transfer benefit in this setting. Canonical archive:
+fa92be41c03c7fbe07467241eaf6cab4f18cf5ac0ac087a9dbf7b8d045d70e53.
+See docs/research/noctilucent-results.md and the complete raw founder/case archive.
+Do not tune this protocol after these outcomes or replace its evidence silently.
+
+Retrieval optimization preserved all twelve complete benchmark state fingerprints
+and the full study archive. Four-worker cognitive stepping fell from 134.987 /
+609.722 / 1604.008 ms to 90.759 / 414.003 / 1242.311 ms per 100 ticks at 64/256/512
+founders. It remains substantially costlier than the legacy wrapper. Sampled process
+RSS and end-to-end CLI time are reported separately; see docs/performance/noctilucent.md.
+No physical GPU, presentation cadence or local native GUI performance is claimed.
+
+## Release boundary
+
+Target v0.7.0 | Noctilucent is this HIPPOCAMPUS/PROMETHEUS foundation slice, not the
+entire campaign. The default application and old CLI are legacy; experimental runs
+require explicit creation/loading. Cognitive checkpoints have a separate 512 MiB
+byte cap, strict mode validation and no implicit migration. All existing archives
+and published releases remain immutable.
+
+Stable publication is gated by the qualified release workflow: Windows/Linux
+format, strict lint, complete tests, old archive hashes, canonical cognitive study,
+extracted native startup, both checkpoint/study parities, hosted inspector capture,
+and independently redownloaded checksums. The release manifest and actual hosted
+run are authoritative for the exact qualified source and assets.
 
 ## Outstanding milestones and release gate
 
@@ -64,8 +90,9 @@ signaling, cognitive genetics, ancestral cognitive records, and a complete histo
 event timeline are not implemented. Existing legacy dream engines remain available
 only in the legacy mode; no adaptive-dream finding has been established.
 
-Next: run strict lint and legacy hashes/archive replay; run the registered study without tuning; record negative/uncertain results;
-benchmark all three population sizes. Complete hosted Windows/Linux native capture
-and package qualification before considering v0.7.0 | Noctilucent. Publish only a
-coherent qualified foundation release and explicitly report the incomplete scope.
-Historical methodology and previous release evidence remain in docs/ and README.
+Next actionable research milestone: register HYPNAGOGIA before implementation,
+with distinct costed computational rest states, fixed/adaptive/no-dream controls,
+matched offline budgets and exact continuation. A persistent-location or partial-
+observation transfer task may be separately registered to test the memory hypothesis;
+the current fresh-map null result must remain intact. Extend the experimental model
+identifier for changed scientific semantics and preserve v0.7.0 reproduction.

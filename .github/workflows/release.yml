@@ -1,4 +1,4 @@
-name: Qualified Living Dreamscape release
+name: Qualified Noctilucent release
 on:
   workflow_dispatch:
 
@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_TAG: v0.6.0
+  RELEASE_TAG: v0.7.0
   ONEIRIC_SOURCE: ${{ github.sha }}
 
 jobs:
@@ -90,6 +90,12 @@ jobs:
         with:
           name: ridge-evidence-native-linux
           path: evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: noctilucent-evidence-ubuntu-22.04
+          path: cognitive-evidence
+      - name: Stage actual cognitive native capture
+        run: cp cognitive-evidence/noctilucent-native.png evidence/noctilucent-native.png
       - name: Independently validate both packages and index release files
         run: |
           python tools/index_candidates.py received verified-index
@@ -110,7 +116,7 @@ jobs:
           fi
           test "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$ONEIRIC_SOURCE"
           gh release create "$RELEASE_TAG" release_payload/* --verify-tag --draft \
-            --title "ONEIRIC v0.6.0 | Living Dreamscape" --notes-file docs/releases/v0.6.0.md
+            --title "ONEIRIC v0.7.0 | Noctilucent" --notes-file docs/releases/v0.7.0.md
           mkdir redownload
           gh release download "$RELEASE_TAG" --dir redownload
           for file in release_payload/*; do cmp "$file" "redownload/${file##*/}"; done

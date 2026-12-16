@@ -1,0 +1,13 @@
+threads,founders,mode,ticks,living,wall_us,serialized_bytes,state_hash
+1,64,legacy-wrapper,100,69,18919,718892,ccb46be9eb37faaa
+1,64,hierarchical-contextual,100,69,137093,1302367,45dcf3226656ae0b
+1,256,legacy-wrapper,100,282,85810,2685651,1217e6566aa3cb6d
+1,256,hierarchical-contextual,100,282,576758,5224411,47083ffd62b7cf80
+1,512,legacy-wrapper,100,554,249357,5265516,f956d0992f70bccb
+1,512,hierarchical-contextual,100,549,1573626,12113566,dd7d520896659c97
+4,64,legacy-wrapper,100,69,18075,718892,ccb46be9eb37faaa
+4,64,hierarchical-contextual,100,69,134987,1302367,45dcf3226656ae0b
+4,256,legacy-wrapper,100,282,107888,2685651,1217e6566aa3cb6d
+4,256,hierarchical-contextual,100,282,609722,5224411,47083ffd62b7cf80
+4,512,legacy-wrapper,100,554,275556,5265516,f956d0992f70bccb
+4,512,hierarchical-contextual,100,549,1604008,12113566,dd7d520896659c97

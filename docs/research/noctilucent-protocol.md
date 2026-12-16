@@ -58,3 +58,10 @@ all arms receive exactly those same arenas and starts. Raw founder/case utilitie
 and arena seeds are archived alongside block means. The five bootstrap intervals
 are pointwise, exploratory summaries, without multiplicity adjustment. No claim
 of established general intelligence or ecological survival follows from them.
+
+Storage clarification: the 32-record comparison is the policy-retrievable observation
+budget. The experimental wrapper also retains the legacy waking trace ledger for
+source compatibility and recording; hierarchical retrieval does not consult that
+ledger in addition to its own store. These extra recording copies, graph metadata,
+and parameters are real overhead, included in serialized-size/resource measurements.
+The study does not claim matched resident bytes or matched CPU instruction counts.

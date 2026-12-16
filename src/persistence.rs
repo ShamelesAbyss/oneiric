@@ -308,6 +308,8 @@ mod tests {
     }
 }
 
+const COGNITIVE_CHECKPOINT_BYTES: u64 = 512 * 1024 * 1024;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CognitiveCheckpoint {
@@ -335,17 +337,17 @@ pub fn save_cognitive(path: impl AsRef<Path>, lab: &crate::noctilucent::Lab) -> 
             rng_version: crate::RNG_VERSION,
             lab,
         },
-        CHECKPOINT_BYTES,
+        COGNITIVE_CHECKPOINT_BYTES,
     )
 }
 
 pub fn load_cognitive(path: impl AsRef<Path>) -> anyhow::Result<crate::noctilucent::Lab> {
     let file = File::open(path)?;
     anyhow::ensure!(
-        file.metadata()?.is_file() && file.metadata()?.len() <= CHECKPOINT_BYTES,
-        "cognitive checkpoint must be a regular file at most 128 MiB"
+        file.metadata()?.is_file() && file.metadata()?.len() <= COGNITIVE_CHECKPOINT_BYTES,
+        "cognitive checkpoint must be a regular file at most 512 MiB"
     );
-    let mut reader = BufReader::new(file.take(CHECKPOINT_BYTES + 1));
+    let mut reader = BufReader::new(file.take(COGNITIVE_CHECKPOINT_BYTES + 1));
     let envelope: CognitiveCheckpoint = serde_json::from_reader(&mut reader)?;
     anyhow::ensure!(
         reader.get_ref().limit() > 0

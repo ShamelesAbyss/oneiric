@@ -185,7 +185,22 @@ def verify_extracted(binary, expected_version, root, require_frozen, system, cap
         raise ValueError("the packaged study is not byte deterministic")
     if require_frozen and any(study["contrasts"][1]["by_seed"]):
         raise ValueError("frozen negative control unexpectedly changed")
+    launch(binary, "cognitive", "--population", "8", "--ticks", "0", "--output", "cog-init.json", cwd=root, env=env)
+    launch(binary, "cognitive", "--input", "cog-init.json", "--ticks", "18", "--output", "cog-part.json", cwd=root, env=env)
+    launch(binary, "cognitive", "--input", "cog-part.json", "--ticks", "18", "--output", "cog-split.json", cwd=root, env=env)
+    launch(binary, "cognitive", "--input", "cog-init.json", "--ticks", "36", "--output", "cog-whole.json", cwd=root, env=env)
+    if (root / "cog-split.json").read_bytes() != (root / "cog-whole.json").read_bytes():
+        raise ValueError("packaged cognitive continuation differs")
+    for workers in ("1", "2"):
+        launch(binary, "cognitive-study", "--blocks", "4", "--founders", "4", "--training-ticks", "24",
+               "--output", f"cog-study-{workers}.json", cwd=root, env={**env, "RAYON_NUM_THREADS": workers})
+    if (root / "cog-study-1.json").read_bytes() != (root / "cog-study-2.json").read_bytes():
+        raise ValueError("packaged cognitive study differs across workers")
+    launch(binary, "audit-cognitive-study", "--input", "cog-study-1.json", cwd=root, env=env)
     output = {
+        "cognitive_model": json.loads((root / "cog-whole.json").read_text(encoding="utf-8"))["model_version"],
+        "cognitive_checkpoint_sha256": digest(root / "cog-whole.json"),
+        "cognitive_study_sha256": digest(root / "cog-study-1.json"),
         "version": v, "checkpoint_model": state["model_version"],
         "checkpoint_tick": 36, "checkpoint_sha256": digest(root / "whole.json"),
         "study_sha256": digest(study1), "study_blocks": 4,

@@ -43,6 +43,10 @@ def main(root, output):
     linux, windows = (profiles[k]["tests"] for k in ("linux-x64", "windows-x64"))
     if linux["version"] != windows["version"]:
         raise ValueError("platforms report different versions")
+    if (linux["cognitive_checkpoint_sha256"] != windows["cognitive_checkpoint_sha256"]
+        or linux["cognitive_study_sha256"] != windows["cognitive_study_sha256"]
+        or linux["cognitive_model"] != windows["cognitive_model"]):
+        raise ValueError("cognitive package state/study parity failed")
     output.mkdir(parents=True, exist_ok=True)
     (output / "SHA256SUMS").write_text(
         "".join(f"{digest}  {name}\n" for name, digest in sorted(checks.items())), encoding="ascii"
@@ -53,6 +57,9 @@ def main(root, output):
         "version": linux["version"],
         "checkpoint_bytes_equal_across_platforms": linux["checkpoint_sha256"] == windows["checkpoint_sha256"],
         "study_bytes_equal_across_platforms": linux["study_sha256"] == windows["study_sha256"],
+        "cognitive_checkpoint_bytes_equal_across_platforms": True,
+        "cognitive_study_bytes_equal_across_platforms": True,
+        "cognitive_model": linux["cognitive_model"],
         "platforms": profiles,
     }, indent=2) + "\n", encoding="utf-8")
     print("Independently checked package digests after artifact transfer.")
